@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --primary: #0F766E;
+  --primary-hover: #115E59;
+  --background: #FFFFFF;
+  --surface: #F8FAFC;
+  --card: #FFFFFF;
+  --foreground: #0F172A;
+  --muted-foreground: #475569;
+  --border: #E2E8F0;
+  --ring: #0D9488;
+  --destructive: #E11D48;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular numerals for SLA timers and metrics */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

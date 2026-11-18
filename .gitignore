@@ -1,0 +1,69 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# Next.js build output
+/.next/
+/out/
+/build
+
+# Local environment and secret files
+.env*.local
+.env.local
+.env
+.env.production
+.env.staging
+
+# Test results and Playwright reports
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/coverage/
+
+# Local Supabase temporary artifacts
+/supabase/.temp/
+.supabase/
+
+# Debug and runtime logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# System and OS files
+.DS_Store
+*.pem
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# IDE and Editor directories
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Documentation
+/docs/
+/doc/
+/documentation/
+*.doc
+*.docx
+*.pdf
+CODEBASE_AUDIT_REPORT.md
+PLAYWRIGHT_E2E_REPORT.md
+REMAINING_ISSUES.md
+TEST_COVERAGE_MATRIX.md
+
