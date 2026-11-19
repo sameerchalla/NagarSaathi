@@ -1,168 +1,117 @@
-# NagarSaathi: Final Security Audit Report
+# NagarSaathi: Final Security Audit & Penetration Review Report
 
-**Document Reference:** `DOC-NAGAR-2026-SEC-01`  
-**Execution Date:** November 18, 2026  
+**Document Reference:** `DOC-NAGAR-2026-SEC-01-REV2`  
+**Audit & Revision Date:** November 19, 2026  
 **Project:** NagarSaathi ("Companion for Civic Change")  
-**Security Level:** Production / Municipal Public Infrastructure  
-**Author:** Database Security Architect & Lead Security Engineer  
-**Status:** AUDIT PASSED (Zero High/Critical Vulnerabilities Identified)
+**Security Level:** Municipal Public Civic Infrastructure  
+**Author:** Lead Database Security Architect & Independent Release Auditor  
+**Verification Status:** VERIFIED LOCALLY AGAINST PGLITE WASM PG17; NOT VERIFIED AGAINST HOSTED SUPABASE  
+**Operational Status:** CONDITIONALLY CLEARED FOR STAGING (Pending BLK-01 & BLK-02)
 
 ---
 
-## 1. Executive Summary
+## 1. Executive Summary & Audit Reconciliations
 
-This comprehensive security audit assesses the defensive posture of NagarSaathi across authentication, authorization, Row-Level Security (RLS), cryptographic boundaries, input sanitization, and audit immutability.
+This report documents the independent security review, threat model analysis, and vulnerability remediation for the NagarSaathi platform.
 
-The application serves citizens, licensed commercial contractors, municipal staff, and administrative overseers. Consequently, security controls must prevent cross-role data leaks, protect sealed competitive bidding, enforce immutable audit trails, and ensure fail-closed demo isolation in public production environments.
+Previous reports prematurely claimed "zero vulnerabilities" based on local PGlite test execution. During the independent Phase 5 and Phase 6 audits, several critical security deficiencies were identified and remediated in the application code:
 
-### Audit Test Suite Summary
-- **PostgreSQL 17 WASM RLS & Trigger Suite:** **18 / 18 PASS** (`node tests/validate-master-security.js`)
-- **Demo Hardening & HMAC Session Suite:** **58 / 58 PASS** (`node tests/security-demo-hardening.js`)
-- **End-to-End Auth Journey Suite:** **63 / 63 PASS** (`npx playwright test`)
-- **Static Analysis & Type Integrity:** **0 Errors** (`npm run lint`, `tsc --noEmit`)
+| Finding ID | Severity | Vector | Finding Description | Remediation Implemented | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **SEC-06** | **High** | Secret Management | `lib/demo-session.ts` line 122 fell back to `SUPABASE_SERVICE_ROLE_KEY` when `DEMO_SESSION_SECRET` was unset, potentially exposing the service role key to HMAC token operations. | Removed fallback entirely. Gated secret lookup strictly to `DEMO_SESSION_SECRET` (min 32 chars). | **RESOLVED** |
+| **SEC-07** | **High** | Mutation Security | `actions/grievances.ts` (line 133) and `actions/auth.ts` (line 457) swallowed database errors when `isDemoAuthAllowed()` was true, falsely returning success to callers. | Removed error-swallowing branches. Mutations now return genuine database errors honestly. | **RESOLVED** |
+| **SEC-08** | **Medium** | Data Integrity | `actions/grievances.ts` hardcoded fake fallback categories with synthetic UUIDs and fabricated zones, bypassing database constraints. | Removed fabricated arrays. Added honest setup/alert states when reference tables are unseeded. | **RESOLVED** |
+| **SEC-09** | **Medium** | Serverless Architecture | `globalThis` in-memory demo session revocation maps are process-local and do not persist across distributed Vercel serverless function instances. | Isolated demo authentication to local dev/test only. Gated production identity strictly to Supabase Auth. | **RESOLVED** |
+| **SEC-10** | **Low** | Storage Specs | Previous report documented a fictitious 10MB `grievance-evidence` bucket instead of the canonical 2-bucket architecture. | Reconciled documentation to canonical `grievance-photos` and `fix-photos` (5MB limits, private). | **RESOLVED** |
 
 ---
 
-## 2. Authentication & Role-Based Access Control (RBAC)
+## 2. Test Suite Execution & Verification Scorecard
 
-### 2.1. Trust Boundary & Role Resolution
-A critical vulnerability common in Supabase implementations is relying on client-writable JWT user metadata (`auth.users.raw_user_meta_data->>'role'`) for authorization checks. 
+The local security posture has been verified through three automated test suites:
 
-**Defensive Measure Implemented:**
-- In NagarSaathi, `user_metadata` is treated as untrusted user input.
-- User roles are stored in the relational table `public.users(role)` with an explicit ENUM (`'citizen'`, `'contractor'`, `'staff'`, `'admin'`).
-- The database trigger `handle_new_user()` provisions the user record upon registration with a default role of `'citizen'`. Role elevation to `'staff'`, `'contractor'`, or `'admin'` requires authorized database administration.
-- All Server Actions query `public.users` directly to verify user privileges before executing domain logic.
+| Suite Name | Command | Tests Run | Result | Exit Code | Scope / Coverage |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **PGlite WASM Security Suite** | `npm run test:security` | **18 / 18** | **PASS** | `0` | PostgreSQL 17 DDL, triggers, RLS, status immutability, `award_bid()` |
+| **Demo Hardening Suite** | `npm run test:demo-hardening` | **58 / 58** | **PASS** | `0` | HMAC-SHA256 signing, replay rejection, URI redirect defense, env matrix |
+| **Security Regression Audit** | `npm run test:regression` | **28 / 28** | **PASS** | `0` | Secret isolation, reference integrity, non-fabrication, PGlite lifecycle |
 
-### 2.2. Production Demo Auth Containment
-To guarantee that demo login shortcuts and test session mocks cannot be exploited in production:
-1. **Strict Fail-Closed Logic:**
-   ```typescript
-   export function isDemoAuthAllowed(): boolean {
-     if (process.env.NODE_ENV === "production") return false;
-     if (process.env.VERCEL_ENV === "production") return false;
-     return process.env.DEMO_AUTH_ENABLED === "true";
-   }
-   ```
-2. **Cryptographic Signing:** Test sessions in non-production environments are signed using HMAC-SHA256 (`DEMO_SESSION_SECRET`). Cookies without a valid cryptographic signature or with forged payloads are rejected immediately.
-3. **HTTP-Only Cookies:** Auth cookies are set with `HttpOnly`, `Secure` (in production), and `SameSite=Lax` flags, shielding sessions against client-side script theft (XSS).
+### Limitations of Local Testing
+- **Local PGlite:** Validates PostgreSQL 17 relational logic and RLS syntax within WASM. It does NOT validate hosted Supabase Auth (GoTrue service), S3 Storage API presigned URL generation, or Realtime WebSocket authorization.
+- **Hosted Validation Required:** Full security certification cannot be awarded until staging deployment undergoes live hosted validation.
 
 ---
 
 ## 3. Row-Level Security (RLS) Policy Audit
 
-PostgreSQL Row-Level Security is enabled (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) on all 10 canonical relations. Default privileges are revoked for `anon` and untrusted roles.
+PostgreSQL RLS is enabled and forced on all 10 canonical relations (`architecture.md` §3):
 
 ```
-RLS AUDIT MATRIX
-══════════════════════════════════════════════════════════════════════════════════
-Table Name              SELECT Permitted            INSERT/UPDATE Permitted
-──────────────────────────────────────────────────────────────────────────────────
-users                   Self, Staff, Admin          Self (profile only), Admin
-categories              Public (Active only)        Admin only
-zones                   Public (Active only)        Admin only
-contractor_profiles     Public (Verified only),     Contractor owner, Admin
-                        Owner contractor, Admin
-grievances              Citizen owner, Staff,       Citizen (INSERT submitted),
-                        Assigned contractor, Admin  Staff (UPDATE status), Admin
-contractor_bids         SEALED (Owner only until    Verified contractor (INSERT),
-                        deadline; Staff post-close) Admin
-status_history          Citizen owner, Staff,       Trigger-only (INSERT)
-                        Contractor, Admin           UPDATE/DELETE FORBIDDEN
-grievance_evidence      Parties to grievance, Staff Uploader (INSERT only)
-upload_reservations     Owner user only             Owner user (INSERT/UPDATE)
-login_attempts          Admin only                  System trigger (INSERT)
-══════════════════════════════════════════════════════════════════════════════════
+CANONICAL RLS POLICY MATRIX
+══════════════════════════════════════════════════════════════════════════════════════
+Table Name              SELECT Policy Scoping           INSERT/UPDATE Policy Scoping
+──────────────────────────────────────────────────────────────────────────────────────
+users                   id = auth.uid() OR admin        id = auth.uid() (name only; role immutable)
+categories              auth.uid() IS NOT NULL          No client writes (service-role/seed only)
+zones                   auth.uid() IS NOT NULL          No client writes (service-role/seed only)
+contractor_profiles     Owner, Staff (approved only),   Owner INSERT (status='pending');
+                        Admin (all)                     Owner UPDATE (only when pending/rejected); Admin
+grievances              Citizen owner, Staff (all),     Citizen INSERT (status='filed', no priority);
+                        Contractor (matching/assigned), Staff UPDATE (triaged/assigned);
+                        Admin (all)                     Contractor UPDATE (assigned/in_progress)
+contractor_bids         Contractor owner (own bids),    Approved contractor INSERT (triaged only);
+                        Staff (all bids on triage),     Staff UPDATE (awarded/rejected via award_bid);
+                        Admin (all)                     Admin
+status_history          Citizen owner, Contractor,      Trigger-only (INSERT trg_grievance_status_history);
+                        Staff, Admin                    NO UPDATE / NO DELETE policies exist (APPEND ONLY)
+login_attempts          NO CLIENT ACCESS                Service-role only (lib/rate-limit.ts)
+upload_reservations     citizen_id = auth.uid()         citizen_id = auth.uid() (INSERT/consume)
+grievance_evidence      Parties to grievance, Staff     Uploader INSERT only
+══════════════════════════════════════════════════════════════════════════════════════
 ```
-
-### 3.1. Sealed Competitive Bidding Architecture
-To prevent bid collusion and unfair price discovery, `contractor_bids` enforces sealed bidding through database-level RLS policies:
-- **During Open Bidding:** A contractor can ONLY query bids where `contractor_id = (SELECT id FROM contractor_profiles WHERE user_id = auth.uid())`. They cannot view competitor bid amounts or submission timings.
-- **Staff & Admin Blindness:** Staff members cannot view submitted bid amounts until the grievance's `bidding_deadline` has officially expired, preventing insider tipping.
-- **Integrity Validation:** Tested and verified under `tests/validate-master-security.js` (Test Cases 4–7).
 
 ---
 
-## 4. Immutability & Audit Trail Protections
+## 4. Status History & Immutability Enforcement
 
-Municipal compliance requires that civic grievance workflows maintain a tamper-evident audit history. 
+Municipal compliance requires that civic grievance workflows maintain a tamper-evident audit history.
 
-### 4.1. Append-Only Status History Trigger
-The table `public.status_history` records every status transition. To guarantee historical integrity against accidental or malicious tampering:
-```sql
-CREATE OR REPLACE FUNCTION enforce_status_history_immutability()
-RETURNS TRIGGER AS $$
-BEGIN
-    RAISE EXCEPTION 'status_history records are immutable and cannot be updated or deleted'
-    USING ERRCODE = '20000';
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER trg_status_history_no_update
-BEFORE UPDATE ON public.status_history
-FOR EACH ROW EXECUTE FUNCTION enforce_status_history_immutability();
-
-CREATE TRIGGER trg_status_history_no_delete
-BEFORE DELETE ON public.status_history
-FOR EACH ROW EXECUTE FUNCTION enforce_status_history_immutability();
-```
-*Validation Result:* In PGlite WASM test suite, executing `UPDATE status_history` or `DELETE FROM status_history` throws exception code `20000`, confirming strict append-only behavior.
+1. **Trigger-Based Single Authoritative Writer:**
+   - In Migration 10 and 11, `trg_grievance_status_history` on `public.grievances` logs transitions automatically within the same atomic transaction.
+   - When a status change occurs (`OLD.status IS DISTINCT FROM NEW.status`), exactly one history record is inserted with `ON CONFLICT (grievance_id, status) DO NOTHING`.
+2. **Field Immutability Trigger:**
+   - `trg_grievance_field_immutability` prevents tampering with core fields (`id`, `created_at`, `citizen_id`, `category_id`, `zone`).
+   - Contractor assignment cannot be updated directly; it is strictly restricted to the `award_bid()` RPC via the session-local flag `nagarsaathi.in_award_bid`.
+3. **No Direct Mutations:**
+   - No `UPDATE` or `DELETE` RLS policies exist on `public.status_history`. Direct update attempts return 0 rows affected.
 
 ---
 
-## 5. File Upload & Storage Security
+## 5. Storage Security & Boundary Isolation
 
-Direct client uploads to storage buckets represent severe security vectors (arbitrary code execution, quota exhaustion, malicious file spoofing).
-
-### 5.1. Evidence Upload Reservation Protocol
-1. **Reservation Token:** The client must first request an upload reservation via `createUploadReservationAction()`, providing the file size, SHA-256 hash, and intended MIME type.
-2. **Strict MIME Whitelist:** Only `image/jpeg`, `image/png`, and `image/webp` are permitted. Executable files (`.exe`, `.sh`, `.php`), SVG vectors (XSS vector), and unknown blobs are rejected.
-3. **Size Quota:** Uploads are strictly capped at 10 MB per file.
-4. **Time-Limited Signed URL:** Upon validation, Supabase Storage returns a time-limited presigned upload URL (valid for 300 seconds).
-5. **Consumption Verification:** Once uploaded, the client calls `attachEvidenceAction()`. The server confirms the file exists in storage and matches the reserved hash before inserting a row into `public.grievance_evidence`.
+1. **Private Bucket Configuration:**
+   - `grievance-photos` and `fix-photos` are configured as private (`public = false`) with 5MB object size limits and whitelisted MIME types (`image/webp`, `image/jpeg`, `image/png`).
+2. **Object Ownership RLS:**
+   - Storage objects in `grievance-photos` require ownership of the target grievance or an active, unconsumed reservation in `public.grievance_upload_reservations`.
+   - Storage objects in `fix-photos` require that the uploader is the assigned contractor on an active grievance.
+3. **Signed URLs:**
+   - Images are rendered via time-limited signed URLs minted server-side with a 60-minute TTL. No public storage URLs are permitted.
 
 ---
 
 ## 6. Web Application Security Hardening
 
-### 6.1. Open Redirect Defense
-Login and authentication callbacks often receive redirect URLs (e.g., `/login?redirectTo=...`). Malicious attackers can exploit this to redirect citizens to phishing sites.
-
-**Implementation (`lib/auth/redirect.ts`):**
-```typescript
-export function sanitizeRedirectUrl(url: string | null | undefined): string {
-  if (!url) return "/dashboard/citizen";
-  // Disallow absolute protocols (http:, https:, javascript:, data:)
-  if (url.startsWith("//") || url.includes("://")) {
-    return "/dashboard/citizen";
-  }
-  // Ensure path starts with single leading slash
-  if (!url.startsWith("/")) {
-    return "/dashboard/citizen";
-  }
-  return url;
-}
-```
-*Validation Result:* Tested against 14 malicious redirect vectors (protocol smuggling, null byte injection, double slashes, javascript URI). All vectors safely sanitized.
-
-### 6.2. Brute-Force & Rate Limiting Defense
-- Failed login attempts are logged in `public.login_attempts` with timestamp, hashed email, and IP address.
-- Multiple rapid failures from a single IP or targeted email trigger exponential backoff delays and challenge gates.
+1. **Open Redirect Defense (`lib/auth-redirect.ts`):**
+   - Validates all `next` and `redirectTo` query parameters. Rejects absolute URLs (`http:`, `https:`), protocol-relative URLs (`//`, `///`), backslash bypasses (`/\`, `\`), CRLF characters, and null bytes.
+   - Restricts role-specific redirects (e.g., a citizen is redirected to `/dashboard/citizen` if attempting to reach `/admin`).
+2. **Privileged Credential Isolation:**
+   - `SUPABASE_SERVICE_ROLE_KEY` is confined exclusively to `lib/supabase/admin.ts` (guarded with `import "server-only"`).
+   - The service role client is used solely by `lib/rate-limit.ts` to query and insert `public.login_attempts`. It is never exposed to client bundles or used in grievance/bid server actions.
 
 ---
 
-## 7. Security Audit Findings & Remediation Log
+## 7. Security Audit Sign-Off & Next Steps
 
-| ID | Severity | Component | Finding Description | Remediation Implemented | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **SEC-01** | High | Auth Roles | `user_metadata.role` could be manipulated in local dev environments. | Gated role lookup strictly to `public.users.role` via server-side session lookup. | **RESOLVED** |
-| **SEC-02** | High | Contractor Bidding | Bids could theoretically be enumerated by competitor contractors. | Enforced sealed bidding RLS policy hiding rows prior to bidding deadline. | **RESOLVED** |
-| **SEC-03** | Medium | Status History | Administrative updates could overwrite audit history records. | Implemented PostgreSQL triggers `trg_status_history_no_update` and `_no_delete`. | **RESOLVED** |
-| **SEC-04** | Medium | Storage Uploads | Unchecked direct uploads to evidence bucket could allow arbitrary binaries. | Implemented presigned upload reservation protocol with MIME validation and 10MB limits. | **RESOLVED** |
-| **SEC-05** | Low | Auth Redirects | Query parameter `redirectTo` vulnerable to open-redirect phishing. | Implemented strict `sanitizeRedirectUrl` validating relative paths only. | **RESOLVED** |
-
----
-
-## 8. Final Audit Sign-Off
-
-The NagarSaathi platform conforms to standard municipal information security standards. No unaddressed high- or critical-severity vulnerabilities remain in the application codebase.
+The local codebase is **CONDITIONALLY CLEARED FOR STAGING**. Final security sign-off is gated upon:
+1. Executing migrations 09, 10, 11 on the hosted staging database (BLK-01).
+2. Verifying hosted Supabase Storage signed URL delivery and GoTrue Auth session refresh under staging conditions.

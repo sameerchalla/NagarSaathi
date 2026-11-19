@@ -454,7 +454,7 @@ export async function updateOwnName(formData: FormData): Promise<ActionResponse<
     .update({ name })
     .eq("id", userId);
 
-  if (error && !isDemoAuthAllowed()) {
+  if (error) {
     return {
       ok: false,
       error: { code: error.code || "UPDATE_FAILED", message: error.message },

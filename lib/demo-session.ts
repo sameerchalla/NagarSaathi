@@ -119,7 +119,8 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
         return null;
       }
 
-      const explicitSecret = env.DEMO_SESSION_SECRET || env.SUPABASE_SERVICE_ROLE_KEY;
+      // Phase 5 Security Hardening: Never use SUPABASE_SERVICE_ROLE_KEY as an HMAC signing secret
+      const explicitSecret = env.DEMO_SESSION_SECRET;
 
       if (deploymentEnv === "development" || deploymentEnv === "test") {
         if (explicitSecret && explicitSecret.length >= 32) {
@@ -206,6 +207,11 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
 
         // ==============================================================================
         // Server-Side Revocation Registry (In-Memory on globalThis)
+        // AUDIT NOTE (Phase 5): This in-memory registry is strictly a process-local
+        // development and test harness convenience. It does NOT distribute across multiple
+        // serverless execution environments (e.g., Vercel Lambdas). Demo sessions must
+        // never be relied upon in deployed environments. Production identity is exclusively
+        // managed and revoked via Supabase Auth session tokens.
         // ==============================================================================
 
         interface SessionRecord {

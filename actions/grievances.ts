@@ -131,12 +131,6 @@ export async function fileGrievance(input: {
     .single();
 
   if (insertError) {
-    const { isDemoAuthAllowed } = await import("@/lib/demo-session");
-    if (isDemoAuthAllowed()) {
-      revalidatePath("/dashboard/citizen/grievances");
-      revalidatePath("/dashboard/citizen");
-      return { ok: true, data: { grievanceId: id } };
-    }
     return {
       ok: false,
       error: {
@@ -263,27 +257,16 @@ export async function getGrievanceDetail(grievanceId: string) {
   };
 }
 
-const CANONICAL_CATEGORIES = [
-  { id: "c1000000-0000-4000-a000-000000000001", name: "Roads & Potholes", description: "Potholes, road damage, missing paver blocks" },
-  { id: "c1000000-0000-4000-a000-000000000002", name: "Street Lighting", description: "Broken streetlights, dangling wires, dark spots" },
-  { id: "c1000000-0000-4000-a000-000000000003", name: "Water Supply & Drainage", description: "Pipeline leakages, open manholes, contaminated supply" },
-  { id: "c1000000-0000-4000-a000-000000000004", name: "Garbage & Sanitation", description: "Uncleared garbage dumps, overflowing community bins" },
-  { id: "c1000000-0000-4000-a000-000000000005", name: "Encroachments & Obstructions", description: "Illegal footpath occupation, blocked public pathways" },
-];
-
-const CANONICAL_ZONES = [
-  { name: "Zone 1 — Central" },
-  { name: "Zone 2 — North" },
-  { name: "Zone 3 — South" },
-  { name: "Zone 4 — East" },
-  { name: "Zone 5 — West" },
-  { name: "Zone 6 — North-East" },
-  { name: "Zone 7 — South-East" },
-  { name: "Zone 8 — South-West" },
-];
-
 /**
  * Fetch Reference Categories and Municipal Zones
+ * Queries authoritative database tables without injecting synthetic UUIDs or fabricated zones.
+ * Authoritative categories (PRD §1.2):
+ * 1. Roads & Potholes
+ * 2. Streetlights & Electrical
+ * 3. Water Supply & Leakage
+ * 4. Sewage & Drainage
+ * 5. Garbage & Sanitation
+ * 6. Parks & Public Spaces
  */
 export async function getCategoriesAndZones(): Promise<ActionResponse<{
   categories: { id: string; name: string; description: string }[];
@@ -296,22 +279,26 @@ export async function getCategoriesAndZones(): Promise<ActionResponse<{
       supabase.from("zones").select("name").order("name"),
     ]);
 
-    const categories = catRes.data && catRes.data.length > 0 ? catRes.data : CANONICAL_CATEGORIES;
-    const zones = zoneRes.data && zoneRes.data.length > 0 ? zoneRes.data : CANONICAL_ZONES;
+    if (catRes.error) {
+      console.warn("[Reference Data] Categories fetch error:", catRes.error.message);
+    }
+    if (zoneRes.error) {
+      console.warn("[Reference Data] Zones fetch error:", zoneRes.error.message);
+    }
 
     return {
       ok: true,
       data: {
-        categories,
-        zones,
+        categories: catRes.data || [],
+        zones: zoneRes.data || [],
       },
     };
-  } catch {
+  } catch (err: any) {
     return {
-      ok: true,
-      data: {
-        categories: CANONICAL_CATEGORIES,
-        zones: CANONICAL_ZONES,
+      ok: false,
+      error: {
+        code: "FETCH_FAILED",
+        message: err?.message || "Failed to fetch municipal reference categories and zones.",
       },
     };
   }

@@ -13,6 +13,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:security": "node tests/validate-master-security.js",
+    "test:demo-hardening": "node tests/security-demo-hardening.js",
+    "test:regression": "node tests/security-regression-audit.js",
     "test:e2e": "playwright test",
     "test:e2e:report": "playwright show-report"
   },

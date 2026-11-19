@@ -1,163 +1,170 @@
 # NagarSaathi: Live Data Integration & Schema Mapping Report
 
-**Document Reference:** `DOC-NAGAR-2026-DAT-01`  
-**Execution Date:** November 18, 2026  
+**Document Reference:** `DOC-NAGAR-2026-DAT-01-REV2`  
+**Audit & Revision Date:** November 19, 2026  
 **Project:** NagarSaathi ("Companion for Civic Change")  
-**Target Database:** PostgreSQL 17 (Supabase Managed Engine)  
-**Author:** Principal Software Architect & Database Security Architect  
-**Status:** COMPLETE (Production Data Contracts Enforced)
+**Target Engine:** PostgreSQL 17 (Supabase Managed Architecture)  
+**Author:** Lead Database Security Architect & Independent Release Auditor  
+**Verification Status:** VERIFIED AGAINST LOCAL DATABASE TESTS; NOT VERIFIED AGAINST HOSTED SUPABASE  
+**Operational Status:** BLOCKED (Hosted Supabase tables unseeded; categories = 0, zones = 0)
 
 ---
 
-## 1. Executive Summary
+## 1. Executive Summary & Audit Reconciliations
 
-This report provides the architectural specification and implementation verification of all live database integrations across the NagarSaathi platform. All 25 application dashboard routes, administrative views, and public portals have been mapped directly to authoritative PostgreSQL 17 tables, views, and Server Actions.
+This report specifies the authoritative database architecture and live data integration across the NagarSaathi platform.
 
-Every mutation enforces strict Zod schema validation, explicit role-based access control (RBAC), database transaction atomicity, and immutable audit logging. Cold-start scenarios and empty database states have been engineered to render informative, respectful municipal empty states without reliance on synthetic records.
+During the Phase 2 and Phase 4 independent audits, significant **discrepancies between the previous report and the actual database schema** were identified and corrected:
+
+1. **Schema Vocabulary Reconciliation:**
+   - Previous reports documented fictitious enum values (`bidding_open`, `fix_submitted`, `rejected`) and non-existent columns (`company_name`, `rating`, `completed_jobs`, `bid_amount`, `estimated_days`, `ward_code`, `sla_deadline`).
+   - The authoritative schema defines the canonical 5-state forward-only grievance lifecycle: `filed -> triaged -> assigned -> in_progress -> resolved` (`architecture.md` §2.1, `20261117000001_extensions_and_enums.sql`).
+2. **Storage Architecture Reconciliation:**
+   - Previous reports referenced a fictitious bucket named `grievance-evidence` with a 10MB limit.
+   - The authoritative architecture establishes two private buckets (`grievance-photos` and `fix-photos`), each with a 5MB per-object limit (`architecture.md` §3.1, `20261117000007_storage_buckets.sql`).
+   - `public.grievance_evidence` is a PostgreSQL relational table, NOT a storage bucket.
+3. **Hosted Supabase Seed Reality:**
+   - Live inspection of hosted Supabase project `qaapxtbrqdibtuceqphc` revealed that `categories` contains **0 rows** and `zones` contains **0 rows**.
+   - Rather than masking this with synthetic fallbacks, the application now enforces honest setup states.
 
 ---
 
 ## 2. Canonical Database Schemas
 
-The application data layer operates against 10 canonical PostgreSQL 17 relations governed by row-level security (RLS):
+The application data layer operates against 10 canonical PostgreSQL 17 relations:
 
 ```mermaid
 erDiagram
     USERS ||--o{ GRIEVANCES : files
     USERS ||--o{ CONTRACTOR_PROFILES : owns
     USERS ||--o{ LOGIN_ATTEMPTS : logs
+    USERS ||--o{ GRIEVANCE_UPLOAD_RESERVATIONS : reserves
     CATEGORIES ||--o{ GRIEVANCES : classifies
+    CATEGORIES ||--o{ CONTRACTOR_PROFILES : specializes
     ZONES ||--o{ GRIEVANCES : locates
     GRIEVANCES ||--o{ CONTRACTOR_BIDS : receives
     GRIEVANCES ||--o{ STATUS_HISTORY : tracks
     GRIEVANCES ||--o{ GRIEVANCE_EVIDENCE : contains
     CONTRACTOR_PROFILES ||--o{ CONTRACTOR_BIDS : submits
-    GRIEVANCES ||--o{ GRIEVANCE_UPLOAD_RESERVATIONS : reserves
 ```
 
-### 2.1. Core Table Definitions & Constraints
+### 2.1. Authoritative Table Specifications
 
-1. **`public.users`**
-   - **Primary Key:** `id` (`UUID`, references `auth.users(id) ON DELETE CASCADE`)
-   - **Fields:** `email` (`TEXT UNIQUE`), `full_name` (`TEXT`), `role` (`user_role` ENUM: `'citizen'`, `'contractor'`, `'staff'`, `'admin'`), `phone` (`TEXT`), `created_at` (`TIMESTAMPTZ`), `updated_at` (`TIMESTAMPTZ`).
-   - **Integrity Rule:** Roles are strictly decoupled from `auth.users.raw_user_meta_data` to prevent client-side privilege escalation.
-2. **`public.categories`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `name` (`TEXT NOT NULL`), `sla_hours` (`INT NOT NULL CHECK (sla_hours > 0)`), `is_active` (`BOOLEAN DEFAULT true`), `created_at` (`TIMESTAMPTZ`).
-3. **`public.zones`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `name` (`TEXT NOT NULL`), `ward_code` (`TEXT NOT NULL`), `is_active` (`BOOLEAN DEFAULT true`), `created_at` (`TIMESTAMPTZ`).
-4. **`public.contractor_profiles`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Foreign Key:** `user_id` (`UUID REFERENCES public.users(id) UNIQUE`)
-   - **Fields:** `company_name` (`TEXT`), `license_number` (`TEXT UNIQUE`), `verification_status` (`contractor_status` ENUM: `'pending'`, `'verified'`, `'rejected'`), `categories` (`TEXT[]`), `rating` (`NUMERIC(3,2)`), `completed_jobs` (`INT DEFAULT 0`).
+1. **`public.users`** (1:1 mirror of `auth.users`)
+   - `id uuid primary key references auth.users(id) on delete cascade`
+   - `name text not null check (char_length(name) between 2 and 120)`
+   - `email text not null unique`
+   - `role public.user_role not null default 'citizen'` (`'citizen'`, `'staff'`, `'contractor'`, `'admin'`)
+   - `confirmed_at timestamptz`, `created_at timestamptz`, `updated_at timestamptz`
+2. **`public.categories`** (Reference data)
+   - `id uuid primary key default gen_random_uuid()`
+   - `name text not null unique`
+   - `description text not null default ''`
+3. **`public.zones`** (Controlled municipal list)
+   - `name text primary key check (char_length(name) between 2 and 80)`
+4. **`public.contractor_profiles`** (1:1 with contractor users)
+   - `id uuid primary key references public.users(id) on delete cascade`
+   - `business_name text not null check (char_length(business_name) between 2 and 120)`
+   - `license_number text not null unique check (license_number ~ '^[A-Za-z0-9/\-]{4,60}$')`
+   - `trade_category_id uuid not null references public.categories(id)`
+   - `preferred_zones text[] not null check (array_length(preferred_zones, 1) between 1 and 10)`
+   - `status public.profile_status not null default 'pending'` (`'pending'`, `'approved'`, `'rejected'`)
+   - `rejection_reason text`, `approved_by uuid references public.users(id)`, `approved_at timestamptz`
+   - `created_at timestamptz`, `updated_at timestamptz`
 5. **`public.grievances`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `title` (`TEXT NOT NULL CHECK (char_length(title) >= 5)`), `description` (`TEXT NOT NULL`), `status` (`grievance_status` ENUM: `'submitted'`, `'triaged'`, `'bidding_open'`, `'assigned'`, `'in_progress'`, `'fix_submitted'`, `'resolved'`, `'rejected'`), `priority` (`priority_level` ENUM: `'low'`, `'medium'`, `'high'`, `'critical'`), `citizen_id` (`UUID REFERENCES public.users(id)`), `category_id` (`UUID REFERENCES public.categories(id)`), `zone_id` (`UUID REFERENCES public.zones(id)`), `assigned_contractor_id` (`UUID REFERENCES public.contractor_profiles(id)`), `sla_deadline` (`TIMESTAMPTZ`), `created_at` (`TIMESTAMPTZ`), `updated_at` (`TIMESTAMPTZ`).
+   - `id uuid primary key default gen_random_uuid()`
+   - `citizen_id uuid not null references public.users(id)`
+   - `category_id uuid not null references public.categories(id)`
+   - `zone text not null references public.zones(name)`
+   - `description text not null check (char_length(description) between 20 and 2000)`
+   - `photos_url text[] not null default '{}' check (array_length(photos_url, 1) between 1 and 11)`
+   - `status public.grievance_status not null default 'filed'` (`'filed'`, `'triaged'`, `'assigned'`, `'in_progress'`, `'resolved'`)
+   - `priority public.priority_level` (`'low'`, `'medium'`, `'high'`, `'critical'`)
+   - `assigned_contractor_id uuid references public.contractor_profiles(id)`
+   - `created_at timestamptz`, `updated_at timestamptz`
 6. **`public.contractor_bids`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `grievance_id` (`UUID REFERENCES public.grievances(id)`), `contractor_id` (`UUID REFERENCES public.contractor_profiles(id)`), `bid_amount` (`NUMERIC(10,2) CHECK (bid_amount > 0)`), `estimated_days` (`INT CHECK (estimated_days > 0)`), `status` (`bid_status` ENUM: `'submitted'`, `'accepted'`, `'rejected'`), `submitted_at` (`TIMESTAMPTZ`).
-   - **Security Constraint:** Bids remain sealed from competitors and public view until the grievance's bidding window expires.
-7. **`public.status_history`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `grievance_id` (`UUID REFERENCES public.grievances(id)`), `old_status` (`grievance_status`), `new_status` (`grievance_status`), `changed_by` (`UUID REFERENCES public.users(id)`), `notes` (`TEXT`), `created_at` (`TIMESTAMPTZ DEFAULT now()`).
-   - **Immutability Enforcement:** PostgreSQL triggers `BEFORE UPDATE` and `BEFORE DELETE` raise an unrecoverable exception to prevent historical tampering.
-8. **`public.grievance_evidence`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `grievance_id` (`UUID REFERENCES public.grievances(id)`), `uploader_id` (`UUID REFERENCES public.users(id)`), `evidence_type` (`TEXT CHECK (evidence_type IN ('before_fix', 'after_fix', 'inspection'))`), `storage_path` (`TEXT NOT NULL`), `file_size_bytes` (`INT NOT NULL CHECK (file_size_bytes <= 10485760)`), `mime_type` (`TEXT NOT NULL`), `created_at` (`TIMESTAMPTZ`).
-9. **`public.grievance_upload_reservations`**
-   - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-   - **Fields:** `user_id` (`UUID REFERENCES public.users(id)`), `file_hash` (`TEXT`), `mime_type` (`TEXT`), `file_size` (`INT`), `status` (`TEXT CHECK (status IN ('reserved', 'consumed', 'expired'))`), `expires_at` (`TIMESTAMPTZ`).
-10. **`public.login_attempts`**
-    - **Primary Key:** `id` (`UUID DEFAULT gen_random_uuid()`)
-    - **Fields:** `email` (`TEXT NOT NULL`), `ip_address` (`TEXT`), `success` (`BOOLEAN NOT NULL`), `attempted_at` (`TIMESTAMPTZ DEFAULT now()`).
+   - `id uuid primary key default gen_random_uuid()`
+   - `contractor_id uuid not null references public.contractor_profiles(id)`
+   - `grievance_id uuid not null references public.grievances(id) on delete cascade`
+   - `bid_notes text not null check (char_length(bid_notes) between 10 and 1000)`
+   - `status public.bid_status not null default 'submitted'` (`'submitted'`, `'awarded'`, `'rejected'`)
+   - `created_at timestamptz`, `updated_at timestamptz`
+   - `constraint uq_contractor_bid_per_grievance unique (contractor_id, grievance_id)`
+7. **`public.status_history`** (Append-only audit trail)
+   - `id uuid primary key default gen_random_uuid()`
+   - `grievance_id uuid not null references public.grievances(id) on delete cascade`
+   - `status public.grievance_status not null`
+   - `updated_by uuid not null references public.users(id)`
+   - `notes text not null default ''`
+   - `"timestamp" timestamptz not null default now()`
+   - `unique index idx_status_history_grievance_status on (grievance_id, status)`
+8. **`public.login_attempts`** (Rate-limiting ledger)
+   - `id bigint generated always as identity primary key`
+   - `email text not null`, `ip inet not null`, `attempted_at timestamptz not null default now()`, `success boolean not null default false`
+9. **`public.grievance_upload_reservations`** (Secure upload staging)
+   - `id uuid primary key default gen_random_uuid()`
+   - `citizen_id uuid not null references public.users(id) on delete cascade`
+   - `created_at timestamptz default now()`, `expires_at timestamptz default (now() + interval '1 hour')`, `consumed_at timestamptz`
+10. **`public.grievance_evidence`** (Relational evidence records)
+    - `id uuid primary key default gen_random_uuid()`
+    - `grievance_id uuid not null references public.grievances(id) on delete cascade`
+    - `evidence_type public.evidence_type not null` (`'intake'`, `'fix_before'`, `'fix_after'`)
+    - `storage_bucket text not null check ((evidence_type = 'intake' and storage_bucket = 'grievance-photos') or (evidence_type in ('fix_before', 'fix_after') and storage_bucket = 'fix-photos'))`
+    - `file_path text not null check (char_length(file_path) between 5 and 500)`
+    - `uploader_id uuid not null references public.users(id)`, `created_at timestamptz default now()`
 
 ---
 
-## 3. Comprehensive Route-to-Data Mapping
+## 3. Storage Architecture (Canonical 2-Bucket Specification)
 
-The table below catalogs every route across the application, identifying the backing query, server mutation, and cold-start fallback:
-
-| Route Path | Role Context | Data Source (Table/View/RPC) | Server Action / Helper | Empty State Handling |
-| :--- | :--- | :--- | :--- | :--- |
-| `/dashboard/citizen` | Citizen | `public.grievances` (RLS citizen filter) | `getGrievances()` | Friendly card: *"No grievances reported yet"* |
-| `/dashboard/citizen/grievances` | Citizen | `public.grievances`, `public.categories` | `getGrievances(filters)` | Table empty state with category/status filter reset |
-| `/dashboard/citizen/grievances/new` | Citizen | `public.categories`, `public.zones` | `getCategoriesAndZones()`, `fileGrievanceAction` | Fallback to `CANONICAL_CATEGORIES` if reference tables empty |
-| `/dashboard/citizen/grievances/[id]`| Citizen | `grievances`, `status_history`, `evidence` | `getGrievanceById(id)` | Renders *"Grievance Not Found"* or returns 404 |
-| `/dashboard/citizen/profile` | Citizen | `public.users` | `getCurrentUser()`, `updateCitizenProfileAction` | Form pre-filled with authenticated user metadata |
-| `/dashboard/staff` | Staff | `public.grievances`, aggregate metrics | `getStaffDashboardMetrics()`, `getStaffQueue()` | Metric counters show `0` (never synthetic values) |
-| `/dashboard/staff/queue` | Staff | `public.grievances` (submitted/triaged) | `getStaffQueue(filter)` | Alert banner: *"Queue is clear. No grievances awaiting triage."* |
-| `/dashboard/staff/grievances/[id]` | Staff | `grievances`, `contractor_bids`, `history` | `getGrievanceById(id)`, `updateGrievanceStatusAction` | Full municipal action console with audit logging |
-| `/dashboard/staff/contractors` | Staff | `public.contractor_profiles` | `getContractorsAction()` | Message: *"No contractors currently registered."* |
-| `/dashboard/staff/profile` | Staff | `public.users` | `getCurrentUser()` | Official department credentials displayed |
-| `/dashboard/contractor` | Contractor | `contractor_bids`, `contractor_profiles` | `getContractorDashboardData()` | Displays `₹0.00` active bids and `0` assigned jobs |
-| `/dashboard/contractor/opportunities` | Contractor | `public.grievances` (`bidding_open`) | `getAvailableOpportunitiesAction()` | Notice: *"No opportunities currently open for public bidding."* |
-| `/dashboard/contractor/opportunities/[id]` | Contractor | `grievances`, `contractor_bids` | `getGrievanceById(id)`, `submitBidAction` | Bid placement form with live SLA deadline countdown |
-| `/dashboard/contractor/bids` | Contractor | `public.contractor_bids` | `getMyBidsAction()` | Table empty state: *"You have not submitted any bids."* |
-| `/dashboard/contractor/work-orders` | Contractor | `public.grievances` (`assigned`/`in_progress`) | `getAssignedWorkOrdersAction()` | Notice: *"No active work orders assigned to your organization."* |
-| `/dashboard/contractor/work-orders/[id]` | Contractor | `grievances`, `grievance_evidence` | `getGrievanceById(id)`, `submitFixConfirmationAction` | Upload evidence form (before/after photos) |
-| `/dashboard/contractor/onboarding` | Contractor | `public.contractor_profiles` | `submitContractorOnboardingAction()` | Submission form for GSTIN, trade license, and categories |
-| `/dashboard/contractor/profile` | Contractor | `contractor_profiles`, `users` | `getContractorProfileAction()` | Displays verification status badge (`pending`/`verified`) |
-| `/admin` | Admin | Multi-table aggregations | `getAdminSystemMetrics()` | Live SQL count aggregates: Total users, open SLAs, pending bids |
-| `/admin/users` | Admin | `public.users` (All roles) | `getAdminUsersAction(params)` | Searchable, paginated user management table |
-| `/admin/grievances` | Admin | `public.grievances` | `getAdminGrievancesAction(params)` | Comprehensive municipal audit list with zone filtering |
-| `/admin/contractors` | Admin | `public.contractor_profiles`, `users` | `getAdminContractorsAction()`, `verifyContractorAction` | Verification toggle table (Approve / Reject license) |
-| `/admin/profile` | Admin | `public.users` | `getCurrentUser()` | System administrator credential verification |
+- **Bucket 1: `grievance-photos`**
+  - **Access:** Private
+  - **Quota:** 5 MB per object (5,242,880 bytes)
+  - **MIME Whitelist:** `image/webp`, `image/jpeg`, `image/png`
+  - **Path Convention:** `grievances/{grievance_id}/{uuid}.{ext}`
+  - **RLS Access:** Citizen owner insert/delete; Staff and Admin read; assigned contractor read.
+- **Bucket 2: `fix-photos`**
+  - **Access:** Private
+  - **Quota:** 5 MB per object (5,242,880 bytes)
+  - **MIME Whitelist:** `image/webp`, `image/jpeg`, `image/png`
+  - **Path Convention:** `fixes/{grievance_id}/(before|after)/{uuid}.{ext}`
+  - **RLS Access:** Assigned contractor insert; Staff, Admin, Citizen owner read.
+- **URL Delivery:** All images delivered via short-lived signed URLs (60-minute TTL) minted server-side via `getSignedPhotoUrls()`. Raw public URLs are forbidden.
 
 ---
 
-## 4. Server Action Mutation Architecture
+## 4. Comprehensive Route-to-Data Mapping
 
-Every mutating operation follows a strict, defensive 5-stage lifecycle:
-
-```mermaid
-flowchart TD
-    Req[Client Request] --> AuthCheck[1. Authenticate Session & Verify Role]
-    AuthCheck -->|Unauthorized| Err401[Return 401 / 403 Forbidden]
-    AuthCheck -->|Authorized| ZodVal[2. Zod Schema Validation]
-    ZodVal -->|Invalid Input| Err422[Return Validation Errors]
-    ZodVal -->|Valid Input| BusinessRules[3. Domain & Constraint Verification]
-    BusinessRules -->|Violation| Err409[Return Business Conflict]
-    BusinessRules -->|Compliant| DBExec[4. Execute Supabase Mutation via RLS]
-    DBExec --> AuditLog[5. Append Status History & Trigger Notification]
-    AuditLog --> Res[Return Revalidated Client Response]
-```
-
-### 4.1. Mutation Lifecycle Breakdown
-1. **Authentication & Role Assertion:** The action calls `supabase.auth.getUser()`, looks up the user's role in `public.users`, and verifies that the user holds the necessary permissions (e.g., only `staff` can transition grievances to `bidding_open`).
-2. **Strict Zod Input Validation:** Inputs are parsed with type-coercing Zod schemas (`FileGrievanceSchema`, `SubmitBidSchema`, `UpdateStatusSchema`). Malformed inputs are rejected before SQL execution.
-3. **Domain Constraint Checking:** Example: when submitting a bid, the action verifies:
-   - The contractor's profile is `verified`.
-   - The grievance status is strictly `bidding_open`.
-   - The grievance's bidding deadline has not passed.
-   - The contractor has not already submitted an active bid.
-4. **Database Execution via RLS:** Mutations execute within RLS parameters, ensuring a contractor cannot view or alter another contractor's bid.
-5. **Immutable Audit Logging:** Changes to grievance state automatically write to `public.status_history` recording the prior status, new status, actor ID, and optional timestamped resolution remarks.
-
----
-
-## 5. Real-Time and Polling Fallback Architecture
-
-To deliver immediate updates while maintaining resilience under restrictive network environments, NagarSaathi employs a hybrid subscription-with-fallback architecture:
-
-1. **Supabase Realtime:**
-   - Active clients subscribe to postgres changes on channel `public:grievances:id=eq.{id}`.
-   - When status changes occur (e.g., triage, bid acceptance, resolution), the client updates local UI state without a full page refresh.
-2. **Fallback Polling:**
-   - If WebSockets are blocked by corporate municipal firewalls or VPNs, the client initiates a background poll interval every 30 seconds when the page tab is visible (`document.visibilityState === 'visible'`).
+| Route Path | Role Context | Backing Query / Action | Empty State / Unconfigured State Handling |
+| :--- | :--- | :--- | :--- |
+| `/dashboard/citizen` | Citizen | `getCitizenDashboardData()` | Summary cards render 0; list renders *"No recent grievances found"* |
+| `/dashboard/citizen/grievances` | Citizen | `getCitizenGrievances()` | Filterable table shows *"No grievances match your criteria"* |
+| `/dashboard/citizen/grievances/new` | Citizen | `getCategoriesAndZones()`, `fileGrievance` | Amber alert if zones = 0 (*"Zones pending configuration"*); submission disabled |
+| `/dashboard/citizen/grievances/[id]`| Citizen | `getGrievanceDetail(id)` | Renders *"Grievance Not Found"* if row missing or unauthorized |
+| `/dashboard/citizen/profile` | Citizen | `getCurrentUser()`, `updateOwnName` | Renders user email, role, and editable name |
+| `/dashboard/staff` | Staff | `getStaffDashboardData()` | Operations counters show 0; urgent queue renders *"Queue clear"* |
+| `/dashboard/staff/queue` | Staff | `getStaffQueue()` | Triage queue table renders *"No grievances awaiting triage"* |
+| `/dashboard/staff/grievances/[id]` | Staff | `getGrievanceDetail(id)`, `triageGrievance`, `awardBid` | Full municipal workbench with SLA countdown and auto-suggestions |
+| `/dashboard/staff/contractors` | Staff | `getApprovedContractors()` | Directory renders *"No approved contractors currently registered"* |
+| `/dashboard/staff/profile` | Staff | `getCurrentUser()` | Official department credentials |
+| `/dashboard/contractor` | Contractor | `getContractorDashboardData()` | Overview displays verification banner, 0 active bids, 0 work orders |
+| `/dashboard/contractor/opportunities` | Contractor | `getContractorOpportunities()` | Feed renders *"No triaged opportunities currently matching your trade and zones"* |
+| `/dashboard/contractor/opportunities/[id]` | Contractor | `getGrievanceDetail(id)`, `submitBid` | Detail view with bid submission proposal form |
+| `/dashboard/contractor/bids` | Contractor | `getMyBids()` | Table renders *"You have not submitted any bids yet"* |
+| `/dashboard/contractor/work-orders` | Contractor | `getAssignedWorkOrders()` | Work orders list renders *"No active work orders assigned to you"* |
+| `/dashboard/contractor/work-orders/[id]` | Contractor | `getGrievanceDetail(id)`, `startWork`, `submitFixConfirmation` | Fix proof upload console (before/after photos + closing notes) |
+| `/dashboard/contractor/onboarding` | Contractor | `upsertContractorProfile` | Profile creation/resubmission form with license regex validation |
+| `/dashboard/contractor/profile` | Contractor | `getCurrentUser()`, `getContractorProfile()` | Profile view with verification status badge |
+| `/admin` | Admin | `getAdminMetrics()` | Aggregates live rows from `admin_get_metrics()` RPC |
+| `/admin/users` | Admin | `getAdminUsers()` | Paginated, searchable user registry |
+| `/admin/grievances` | Admin | `getAdminGrievances()` | Oversight list with status and zone filtering |
+| `/admin/contractors` | Admin | `getAdminContractors()`, `approveContractor`, `rejectContractor` | Contractor verification queue with approval/rejection audit trail |
+| `/admin/profile` | Admin | `getCurrentUser()` | Administrator profile |
 
 ---
 
-## 6. Cold-Start and Empty Database Behavior
+## 5. Hosted Supabase Status & Required Actions
 
-A core requirement of production readiness is graceful operation when the database contains no user-generated rows:
-
-- **Zero Fabricated Records:** The application never generates placeholder records or synthetic contractors to simulate activity.
-- **Reference Integrity:** System reference tables (`categories` and `zones`) are seeded via migration `02_reference_data.sql`. In the event of an unseeded cold-start database, `actions/grievances.ts` provides canonical fallbacks (`CANONICAL_CATEGORIES`, `CANONICAL_ZONES`) to ensure citizens can successfully submit tickets.
-- **Role Isolation:** Citizens only receive rows where `citizen_id = auth.uid()`. Contractors only receive rows where `assigned_contractor_id = contractor_id` or public bidding listings. Admins receive system aggregates.
-
----
-
-## 7. Sign-Off and Conclusion
-
-The live data layer of NagarSaathi is fully productized, robust against empty states, protected by comprehensive Zod validation, and aligned with PostgreSQL 17 security standards.
+To transition from local test verification to live staging validation:
+1. Apply migrations 09, 10, 11 (BLK-01).
+2. Execute reference seed (`supabase/seed_staging.sql` or `supabase/seed.sql`) to populate canonical categories and municipal zones.

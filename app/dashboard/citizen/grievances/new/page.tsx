@@ -18,6 +18,7 @@ export default function NewGrievancePage() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [zones, setZones] = useState<{ name: string }[]>([]);
+  const [isLoadingReference, setIsLoadingReference] = useState(true);
   const [categoryId, setCategoryId] = useState("");
   const [zone, setZone] = useState("");
   const [description, setDescription] = useState("");
@@ -26,21 +27,31 @@ export default function NewGrievancePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   React.useEffect(() => {
-    getCategoriesAndZones().then((res) => {
-      if (res.ok && res.data) {
-        if (res.data.categories?.length) setCategories(res.data.categories as any);
-        if (res.data.zones?.length) setZones(res.data.zones as any);
-      }
-    }).catch(() => {});
+    getCategoriesAndZones()
+      .then((res) => {
+        if (res.ok && res.data) {
+          setCategories(res.data.categories || []);
+          setZones(res.data.zones || []);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setIsLoadingReference(false);
+      });
   }, []);
 
   const validate = () => {
     const newErrors: Record<string, string> = {};
 
-    if (!categoryId) {
+    if (categories.length === 0) {
+      newErrors.categoryId = "Municipal categories are not configured yet.";
+    } else if (!categoryId) {
       newErrors.categoryId = "Please select a grievance category.";
     }
-    if (!zone) {
+
+    if (zones.length === 0) {
+      newErrors.zone = "Municipal zones have not been configured yet. Filing is disabled.";
+    } else if (!zone) {
       newErrors.zone = "Please select a valid municipal zone from the list.";
     }
     if (!description.trim()) {
@@ -125,6 +136,30 @@ export default function NewGrievancePage() {
 
         <form onSubmit={handleSubmit}>
           <CardContent className="p-6 space-y-6">
+            {!isLoadingReference && zones.length === 0 && (
+              <div className="p-4 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-amber-900">Municipal Zones Pending Configuration</p>
+                  <p className="text-amber-800 mt-0.5">
+                    Municipal jurisdiction zones are currently being established by municipal administration. Grievance filing will be enabled as soon as official zones are active in the database.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!isLoadingReference && categories.length === 0 && (
+              <div className="p-4 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-amber-900">Municipal Categories Unavailable</p>
+                  <p className="text-amber-800 mt-0.5">
+                    Grievance categories are currently unavailable. Grievance filing will open as soon as official categories are active.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {errors.form && (
               <div className="p-3 rounded-md bg-rose-50 border border-destructive/20 text-xs text-destructive flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -206,6 +241,7 @@ export default function NewGrievancePage() {
               size="lg"
               className="w-full sm:w-auto font-bold gap-2 shadow-sm"
               isLoading={isSubmitting}
+              disabled={isSubmitting || isLoadingReference || categories.length === 0 || zones.length === 0}
             >
               <Send className="h-4 w-4" />
               <span>Submit Grievance</span>
