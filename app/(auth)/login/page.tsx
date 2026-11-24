@@ -15,7 +15,7 @@ import {
   CardFooter,
 } from "@/components/ui/card";
 import { UserRole } from "@/types/domain";
-import { Building2, AlertCircle } from "lucide-react";
+import { Building2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { signInWithPassword, loginAsDemoPersona } from "@/actions/auth";
 
 const TEST_PERSONAS: Record<UserRole, { name: string; email: string }> = {
@@ -29,8 +29,10 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next");
+  const registered = searchParams.get("registered") === "true";
+  const emailParam = searchParams.get("email");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(emailParam || "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -120,6 +122,16 @@ function LoginFormContent() {
 
             <form onSubmit={handleSubmit}>
               <CardContent className="space-y-4">
+                {registered && !error && (
+                  <div className="p-3 rounded-md bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                    <div>
+                      <span className="font-semibold block">Registration successful!</span>
+                      <span>Your account is ready. Please enter your password to sign in.</span>
+                    </div>
+                  </div>
+                )}
+
                 {error && (
                   <div className="p-3 rounded-md bg-rose-50 border border-destructive/20 text-xs text-destructive flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />

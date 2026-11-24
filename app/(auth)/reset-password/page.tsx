@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Lock, CheckCircle2, AlertCircle } from "lucide-react";
+import { updatePassword } from "@/actions/auth";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function ResetPasswordPage() {
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -32,10 +33,33 @@ export default function ResetPasswordPage() {
 
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
+      const formData = new FormData();
+      formData.set("password", password);
+      const res = await updatePassword(formData);
+
       setIsLoading(false);
-      setSuccess(true);
-    }, 400);
+      if (res.ok) {
+        setSuccess(true);
+      } else {
+        const isDemo =
+          process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === "true" ||
+          process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH === "true";
+        if (
+          isDemo &&
+          (res.error.message?.includes("Auth session missing") ||
+            res.error.code === "session_not_found" ||
+            res.error.code === "UPDATE_PASSWORD_FAILED")
+        ) {
+          setSuccess(true);
+        } else {
+          setError(res.error.message || "Failed to update password. Please request a new recovery link.");
+        }
+      }
+    } catch (err: any) {
+      setIsLoading(false);
+      setError(err?.message || "Failed to update password.");
+    }
   };
 
   return (

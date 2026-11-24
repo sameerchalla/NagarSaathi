@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { KeyRound, CheckCircle2, ArrowLeft } from "lucide-react";
+import { requestPasswordReset } from "@/actions/auth";
 
   function ForgotPasswordContent() {
     const searchParams = useSearchParams();
@@ -16,14 +17,20 @@ import { KeyRound, CheckCircle2, ArrowLeft } from "lucide-react";
     const [submitted, setSubmitted] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       setIsLoading(true);
 
-      setTimeout(() => {
+      try {
+        const formData = new FormData();
+        formData.set("email", email);
+        await requestPasswordReset(formData);
+      } catch {
+        // Neutral response to mitigate account enumeration
+      } finally {
         setIsLoading(false);
         setSubmitted(true);
-      }, 400);
+      }
     };
 
     const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : "/login";

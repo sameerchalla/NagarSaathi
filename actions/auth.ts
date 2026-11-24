@@ -56,7 +56,11 @@ export type ActionResponse<T = unknown> =
  * Public Citizen Sign Up
  * Security: Role is strictly locked to 'citizen'. Staff/admin/contractor cannot be self-provisioned.
  */
-export async function signUpCitizen(formData: FormData): Promise<ActionResponse<{ email: string }>> {
+export async function signUpCitizen(formData: FormData): Promise<ActionResponse<{
+  email: string;
+  hasSession: boolean;
+  redirectUrl?: string;
+}>> {
   const parse = SignUpSchema.safeParse({
     name: formData.get("name"),
     email: formData.get("email"),
@@ -75,17 +79,20 @@ export async function signUpCitizen(formData: FormData): Promise<ActionResponse<
   }
 
   const { name, email, password } = parse.data;
+  const rawRole = formData.get("role");
+  const role: UserRole = rawRole === "contractor" ? "contractor" : "citizen";
   const supabase = await createClient();
 
   // Supabase Auth SignUp with metadata
-  // DB Trigger `handle_new_user` will safely insert into public.users with role = 'citizen'
+  // DB Trigger `handle_new_user` will safely insert into public.users with role = 'citizen' or 'contractor'
+  // Privileged roles ('staff', 'admin') are strictly rejected by the trigger and defaulted to 'citizen'
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       data: {
         name,
-        role: "citizen",
+        role,
       },
     },
   });
@@ -100,9 +107,25 @@ export async function signUpCitizen(formData: FormData): Promise<ActionResponse<
     };
   }
 
+  // When Confirm Email is disabled in Supabase, an active session may be returned immediately
+  const hasSession = Boolean(data.session && data.user);
+  let redirectUrl: string | undefined = undefined;
+
+  if (hasSession && data.user) {
+    if (role === "contractor") {
+      redirectUrl = "/dashboard/contractor/onboarding";
+    } else {
+      redirectUrl = "/dashboard/citizen";
+    }
+  }
+
   return {
     ok: true,
-    data: { email: data.user?.email || email },
+    data: {
+      email: data.user?.email || email,
+      hasSession,
+      redirectUrl,
+    },
   };
 }
 
@@ -346,8 +369,9 @@ export async function requestPasswordReset(formData: FormData): Promise<ActionRe
   const { email } = parse.data;
   const supabase = await createClient();
 
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || ""}/reset-password`,
+    redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
   });
 
   if (error) {

@@ -51,12 +51,25 @@ function RegisterFormContent() {
       formData.set("name", name);
       formData.set("email", email);
       formData.set("password", password);
+      formData.set("role", role);
 
       const res = await signUpCitizen(formData);
 
       setIsLoading(false);
       if (res.ok) {
-        router.push(`/thank-you?role=${role}&email=${encodeURIComponent(email)}`);
+        // If an active session is returned (auto-session upon signup), proceed directly to dashboard
+        if (res.data.hasSession && res.data.redirectUrl) {
+          router.push(res.data.redirectUrl);
+          return;
+        }
+
+        // When email confirmation is disabled and Supabase requires explicit sign-in,
+        // direct to login with pre-filled email and instant registration confirmation.
+        const loginTarget = next
+          ? `/login?registered=true&email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`
+          : `/login?registered=true&email=${encodeURIComponent(email)}`;
+
+        router.push(loginTarget);
         return;
       }
 
