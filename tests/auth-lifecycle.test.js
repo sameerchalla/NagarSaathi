@@ -278,15 +278,17 @@ async function runAuthSuite() {
     $$;
   `);
 
-  // Apply migrations 01, 02, 03
+  // Apply migrations 01, 02, 03, 12
   let mig01 = fs.readFileSync(path.resolve(__dirname, '../supabase/migrations/20261117000001_extensions_and_enums.sql'), 'utf8');
   mig01 = mig01.replace(/create extension if not exists "pgcrypto"[^;]*;/gi, '-- pgcrypto skipped in wasm');
   const mig02 = fs.readFileSync(path.resolve(__dirname, '../supabase/migrations/20261117000002_core_tables.sql'), 'utf8');
   const mig03 = fs.readFileSync(path.resolve(__dirname, '../supabase/migrations/20261117000003_functions_and_triggers.sql'), 'utf8');
+  const mig12 = fs.readFileSync(path.resolve(__dirname, '../supabase/migrations/20261117000012_fix_auth_provisioning_and_user_immutability_sync.sql'), 'utf8');
 
   await pg.exec(mig01);
   await pg.exec(mig02);
   await pg.exec(mig03);
+  await pg.exec(mig12);
 
   // 5.1 Test trigger when email_confirmed_at is NULL (simulating registration with confirm email OFF)
   const testUserId1 = '00000000-0000-4000-a000-000000000101';

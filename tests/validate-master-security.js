@@ -88,10 +88,11 @@ async function runMasterSecuritySuite() {
     '20261117000008_realtime.sql',
     '20261117000009_fix_contractor_update_rls_and_immutability.sql',
     '20261117000010_status_history_trigger.sql',
-    '20261117000011_status_history_immutability_and_clean_award.sql'
+    '20261117000011_status_history_immutability_and_clean_award.sql',
+    '20261117000012_fix_auth_provisioning_and_user_immutability_sync.sql'
   ];
 
-  console.log('Applying all 11 database migrations...');
+  console.log('Applying all 12 database migrations...');
   for (const f of migrationFiles) {
     let sql = fs.readFileSync(path.join(migrationsDir, f), 'utf8');
     if (f.includes('extensions')) {

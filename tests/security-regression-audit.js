@@ -274,6 +274,7 @@ async function runRegressionSuite() {
     '20261117000009_fix_contractor_update_rls_and_immutability.sql',
     '20261117000010_status_history_trigger.sql',
     '20261117000011_status_history_immutability_and_clean_award.sql',
+    '20261117000012_fix_auth_provisioning_and_user_immutability_sync.sql',
   ];
 
   for (const f of migrationFiles) {
