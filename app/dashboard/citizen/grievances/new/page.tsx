@@ -34,7 +34,7 @@ export default function NewGrievancePage() {
           setZones(res.data.zones || []);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         setIsLoadingReference(false);
       });

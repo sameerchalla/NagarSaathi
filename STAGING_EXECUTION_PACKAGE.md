@@ -2,7 +2,8 @@
 
 **Target Environment:** Staging / Pre-Production Validation  
 **Platform Architecture:** Vercel Preview/Staging + Dedicated Supabase PostgreSQL 17  
-**Document Revision:** 1.0.0 (Release Candidate Staging Package)  
+**Document Reference:** `DOC-NAGAR-2026-STG-01-REV2`  
+**Document Revision:** 2.0.0 (Authoritative Release Candidate Staging Package)  
 **Security Standard:** WCAG 2.1 AA, OWASP ASVS 4.0 L2, PostgreSQL 17 RLS  
 **Audience:** Release Engineering, Municipal DevOps, Database Administrators, Staging QA Lead  
 
@@ -12,8 +13,8 @@
 
 ### 1.1 Infrastructure Prerequisites
 1. **Node.js Runtime:** Node.js `>= 20.10.0 LTS` and npm `>= 10.2.0`.
-2. **Dedicated Staging Supabase Project:** A dedicated Supabase project (e.g., `nagarsaathi-staging`, distinct from production `qaapxtbrqdibtuceqphc`).
-3. **Database Access:** Direct PostgreSQL connection string or Supabase Dashboard SQL Editor access with `postgres` superuser/admin role for running initial migrations.
+2. **Dedicated Staging Supabase Project:** A dedicated Supabase project (e.g., `nagarsaathi-staging`, strictly isolated from production `qaapxtbrqdibtuceqphc`).
+3. **Database Access:** Direct PostgreSQL connection string or Supabase Dashboard SQL Editor access with `postgres` superuser/admin role for applying initial migrations.
 4. **Vercel Preview/Staging Deployment:** A Vercel deployment attached to the `main` or release branch with Environment set to `Preview` or `Development`.
 
 ### 1.2 Mandatory Environment Variables (Staging Matrix)
@@ -76,109 +77,178 @@ ON CONFLICT (version) DO NOTHING;
 
 Execute migrations in strict numerical order. Each file is located in `supabase/migrations/`.
 
-### 3.1 Migration 09: Contractor Profile Update Policy Hardening
-**File:** `supabase/migrations/20261117000009_contractor_profile_update_policy.sql`
+### 3.1 Migration 09: Fix Contractor Update RLS Recursion & Add Field Immutability
+**File:** `supabase/migrations/20261117000009_fix_contractor_update_rls_and_immutability.sql`
 
 ```sql
 BEGIN;
 
--- Drop existing update policy if present
-DROP POLICY IF EXISTS "Contractors can update own profile" ON public.contractor_profiles;
-DROP POLICY IF EXISTS "contractor_update_own" ON public.contractor_profiles;
+-- 1. Reconcile RLS Policy for Contractor Grievance Updates
+-- Canonical architecture.md §3.2 definition: restricts update to assigned contractor
+-- and constrains target status to in_progress or resolved without recursive subqueries.
+DROP POLICY IF EXISTS grievances_contractor_update ON public.grievances;
 
--- Create secure, non-recursive update policy
--- Allows contractors to update company details and trade info,
--- but enforces that approval_status, approved_by, and approved_at are immutable via RLS.
-CREATE POLICY "contractors_update_own_profile"
-  ON public.contractor_profiles
-  FOR UPDATE
-  TO authenticated
-  USING (
-    id = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.users
-      WHERE users.id = auth.uid()
-      AND users.role = 'contractor'
-    )
+CREATE POLICY grievances_contractor_update ON public.grievances
+  FOR UPDATE USING (
+    public.current_user_role() = 'contractor'
+    AND assigned_contractor_id = auth.uid()
+    AND status IN ('assigned', 'in_progress')
   )
   WITH CHECK (
-    id = auth.uid()
-    AND approval_status = (
-      SELECT cp.approval_status 
-      FROM public.contractor_profiles cp 
-      WHERE cp.id = auth.uid()
-    )
-    AND approved_by IS NOT DISTINCT FROM (
-      SELECT cp.approved_by 
-      FROM public.contractor_profiles cp 
-      WHERE cp.id = auth.uid()
-    )
-    AND approved_at IS NOT DISTINCT FROM (
-      SELECT cp.approved_at 
-      FROM public.contractor_profiles cp 
-      WHERE cp.id = auth.uid()
-    )
+    assigned_contractor_id = auth.uid()
+    AND status IN ('in_progress', 'resolved')
   );
+
+-- 2. Dedicated Grievance Field Immutability Trigger
+CREATE OR REPLACE FUNCTION public.enforce_grievance_field_immutability()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Bypass for service_role (server-side administrative provisioning and migrations)
+  IF coalesce(pg_catalog.current_setting('request.jwt.claim.role', true), '') = 'service_role' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Disallow mutating grievance primary key id
+  IF NEW.id <> OLD.id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: grievance id is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Disallow mutating created_at timestamp
+  IF NEW.created_at <> OLD.created_at THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: created_at is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Disallow mutating citizen ownership
+  IF NEW.citizen_id <> OLD.citizen_id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: citizen_id is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Disallow mutating defect trade category
+  IF NEW.category_id <> OLD.category_id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: category_id is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Disallow mutating municipal administrative zone
+  IF NEW.zone <> OLD.zone THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: zone is immutable' USING ERRCODE = '42501';
+  END IF;
+
+  -- Contractor-specific field protection
+  IF coalesce(public.current_user_role()::text, '') = 'contractor' THEN
+    IF NEW.assigned_contractor_id IS DISTINCT FROM OLD.assigned_contractor_id THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot reassign work order' USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.priority IS DISTINCT FROM OLD.priority THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify priority' USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.description <> OLD.description THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify grievance description' USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.photos_url IS DISTINCT FROM OLD.photos_url THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify intake photos' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- Staff-specific field protection
+  IF coalesce(public.current_user_role()::text, '') = 'staff' THEN
+    IF NEW.description <> OLD.description THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: staff cannot modify citizen description' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_grievance_field_immutability ON public.grievances;
+
+CREATE TRIGGER trg_grievance_field_immutability
+  BEFORE UPDATE ON public.grievances
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_grievance_field_immutability();
+
+REVOKE EXECUTE ON FUNCTION public.enforce_grievance_field_immutability() FROM public, anon, authenticated;
 
 COMMIT;
 ```
 
-### 3.2 Migration 10: Automatic Grievance Status History Trigger
-**File:** `supabase/migrations/20261117000010_grievance_status_history_trigger.sql`
+### 3.2 Migration 10: Automatic Status History Trigger & Unique Lifecycle Index
+**File:** `supabase/migrations/20261117000010_status_history_trigger.sql`
 
 ```sql
 BEGIN;
 
--- Function to automatically record status history on insert or status update
-CREATE OR REPLACE FUNCTION public.fn_grievance_status_history()
+-- 1. Ensure Unique Constraint on (grievance_id, status)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_status_history_grievance_status
+  ON public.status_history (grievance_id, status);
+
+-- 2. Trigger Function: Log Grievance Status History
+CREATE OR REPLACE FUNCTION public.log_grievance_status_history()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = ''
 AS $$
+DECLARE
+  v_user_id uuid;
+  v_notes text;
+  v_jwt_claim text;
 BEGIN
-  -- Record on new grievance insertion
-  IF (TG_OP = 'INSERT') THEN
-    INSERT INTO public.status_history (
-      grievance_id,
-      from_status,
-      to_status,
-      changed_by,
-      notes
-    ) VALUES (
-      NEW.id,
-      NULL,
-      NEW.status,
-      COALESCE(auth.uid(), NEW.citizen_id),
-      'Grievance registered in municipal system'
-    );
+  -- For UPDATE operations, only log when status actually changes
+  IF TG_OP = 'UPDATE' AND OLD.status IS NOT DISTINCT FROM NEW.status THEN
     RETURN NEW;
   END IF;
 
-  -- Record on status change during update
-  IF (TG_OP = 'UPDATE' AND OLD.status IS DISTINCT FROM NEW.status) THEN
-    -- Prevent duplicate status history row if an RPC already wrote one in this transaction
-    IF NOT EXISTS (
-      SELECT 1 FROM public.status_history
-      WHERE grievance_id = NEW.id
-      AND to_status = NEW.status
-      AND created_at >= (NOW() - INTERVAL '2 seconds')
-    ) THEN
-      INSERT INTO public.status_history (
-        grievance_id,
-        from_status,
-        to_status,
-        changed_by,
-        notes
-      ) VALUES (
-        NEW.id,
-        OLD.status,
-        NEW.status,
-        COALESCE(auth.uid(), NEW.assigned_contractor_id, NEW.citizen_id),
-        'Status transitioned to ' || NEW.status
-      );
-    END IF;
+  v_jwt_claim := pg_catalog.current_setting('request.jwt.claim.sub', true);
+  IF v_jwt_claim IS NOT NULL AND v_jwt_claim <> '' THEN
+    v_user_id := v_jwt_claim::uuid;
+  ELSE
+    v_user_id := CASE
+      WHEN TG_OP = 'INSERT' THEN NEW.citizen_id
+      WHEN NEW.status IN ('in_progress', 'resolved') THEN coalesce(NEW.assigned_contractor_id, NEW.citizen_id)
+      WHEN NEW.status = 'assigned' THEN coalesce(NEW.assigned_contractor_id, NEW.citizen_id)
+      ELSE NEW.citizen_id
+    END;
   END IF;
+
+  v_notes := CASE NEW.status
+    WHEN 'filed' THEN 'Grievance filed by citizen with photographic proof'
+    WHEN 'triaged' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'filed') || ' to triaged by municipal staff'
+    WHEN 'assigned' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'triaged') || ' to assigned'
+    WHEN 'in_progress' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'assigned') || ' to in_progress by contractor'
+    WHEN 'resolved' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'in_progress') || ' to resolved with fix proof'
+    ELSE 'Status transitioned to ' || NEW.status::text
+  END;
+
+  INSERT INTO public.status_history (
+    grievance_id,
+    status,
+    updated_by,
+    notes,
+    "timestamp"
+  )
+  VALUES (
+    NEW.id,
+    NEW.status,
+    v_user_id,
+    v_notes,
+    pg_catalog.now()
+  )
+  ON CONFLICT (grievance_id, status) DO UPDATE SET
+    notes = CASE
+      WHEN excluded.notes IS NOT NULL 
+           AND excluded.notes NOT LIKE 'Status transitioned%' 
+           AND excluded.notes NOT LIKE 'Grievance filed%'
+      THEN excluded.notes
+      ELSE public.status_history.notes
+    END,
+    updated_by = coalesce(excluded.updated_by, public.status_history.updated_by);
 
   RETURN NEW;
 END;
@@ -188,113 +258,248 @@ DROP TRIGGER IF EXISTS trg_grievance_status_history ON public.grievances;
 
 CREATE TRIGGER trg_grievance_status_history
   AFTER INSERT OR UPDATE OF status ON public.grievances
-  FOR EACH ROW
-  EXECUTE FUNCTION public.fn_grievance_status_history();
+  FOR EACH ROW EXECUTE FUNCTION public.log_grievance_status_history();
+
+REVOKE EXECUTE ON FUNCTION public.log_grievance_status_history() FROM public, anon, authenticated;
 
 COMMIT;
 ```
 
-### 3.3 Migration 11: Atomic Bid Award Transaction RPC
-**File:** `supabase/migrations/20261117000011_award_bid_transaction.sql`
+### 3.3 Migration 11: Status History Immutability, Clean Award RPC & Field Protection
+**File:** `supabase/migrations/20261117000011_status_history_immutability_and_clean_award.sql`
 
 ```sql
 BEGIN;
 
-CREATE OR REPLACE FUNCTION public.award_bid(
-  p_grievance_id UUID,
-  p_bid_id UUID,
-  p_staff_notes TEXT DEFAULT NULL
-)
-RETURNS JSONB
+-- 1. Hardened Grievance Field Immutability Function
+CREATE OR REPLACE FUNCTION public.enforce_grievance_field_immutability()
+RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = ''
 AS $$
 DECLARE
-  v_staff_id UUID;
-  v_contractor_id UUID;
-  v_grievance_status TEXT;
-  v_result JSONB;
+  v_caller_role text;
 BEGIN
-  v_staff_id := auth.uid();
-
-  -- Verify calling user is staff or admin
-  IF NOT EXISTS (
-    SELECT 1 FROM public.users
-    WHERE id = v_staff_id
-    AND role IN ('staff', 'admin')
-  ) THEN
-    RAISE EXCEPTION 'unauthorized: only municipal staff or admins can award bids';
+  -- Bypass for service_role (server-side administrative provisioning and migrations)
+  IF coalesce(pg_catalog.current_setting('request.jwt.claim.role', true), '') = 'service_role' THEN
+    RETURN NEW;
   END IF;
 
-  -- Verify grievance exists and is in triaged status
-  SELECT status INTO v_grievance_status
-  FROM public.grievances
-  WHERE id = p_grievance_id
-  FOR UPDATE;
+  v_caller_role := coalesce(public.current_user_role()::text, '');
 
-  IF v_grievance_status IS NULL THEN
-    RAISE EXCEPTION 'grievance_not_found';
+  -- Universal protected fields (immutable across all user roles)
+  IF NEW.id <> OLD.id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: grievance id is immutable' USING ERRCODE = '42501';
   END IF;
 
-  IF v_grievance_status NOT IN ('triaged', 'filed') THEN
-    RAISE EXCEPTION 'invalid_grievance_status: cannot award bids for grievance in % status', v_grievance_status;
+  IF NEW.created_at <> OLD.created_at THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: created_at is immutable' USING ERRCODE = '42501';
   END IF;
 
-  -- Verify bid exists, belongs to grievance, and retrieve contractor
-  SELECT contractor_id INTO v_contractor_id
-  FROM public.contractor_bids
-  WHERE id = p_bid_id AND grievance_id = p_grievance_id
-  FOR UPDATE;
-
-  IF v_contractor_id IS NULL THEN
-    RAISE EXCEPTION 'bid_not_found: bid does not belong to specified grievance';
+  IF NEW.citizen_id <> OLD.citizen_id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: citizen_id is immutable' USING ERRCODE = '42501';
   END IF;
 
-  -- 1. Accept winning bid
-  UPDATE public.contractor_bids
-  SET status = 'accepted', updated_at = NOW()
-  WHERE id = p_bid_id;
+  IF NEW.category_id <> OLD.category_id THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: category_id is immutable' USING ERRCODE = '42501';
+  END IF;
 
-  -- 2. Reject other active bids for this grievance
-  UPDATE public.contractor_bids
-  SET status = 'rejected', updated_at = NOW()
-  WHERE grievance_id = p_grievance_id AND id <> p_bid_id;
+  IF NEW.zone <> OLD.zone THEN
+    RAISE EXCEPTION 'unauthorized_field_mutation: zone is immutable' USING ERRCODE = '42501';
+  END IF;
 
-  -- 3. Update grievance to assigned
-  UPDATE public.grievances
-  SET 
-    status = 'assigned',
-    assigned_contractor_id = v_contractor_id,
-    updated_at = NOW()
-  WHERE id = p_grievance_id;
+  -- Contractor-specific field protections
+  IF v_caller_role = 'contractor' THEN
+    IF NEW.assigned_contractor_id IS DISTINCT FROM OLD.assigned_contractor_id THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot reassign work order' USING ERRCODE = '42501';
+    END IF;
 
-  -- 4. Record explicit status history entry
-  INSERT INTO public.status_history (
-    grievance_id,
-    from_status,
-    to_status,
-    changed_by,
-    notes
-  ) VALUES (
-    p_grievance_id,
-    v_grievance_status,
-    'assigned',
-    v_staff_id,
-    COALESCE(p_staff_notes, 'Bid awarded to contractor by municipal staff')
-  );
+    IF NEW.priority IS DISTINCT FROM OLD.priority THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify priority' USING ERRCODE = '42501';
+    END IF;
 
-  v_result := jsonb_build_object(
-    'ok', true,
-    'grievance_id', p_grievance_id,
-    'bid_id', p_bid_id,
-    'contractor_id', v_contractor_id,
-    'status', 'assigned'
-  );
+    IF NEW.description <> OLD.description THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify grievance description' USING ERRCODE = '42501';
+    END IF;
 
-  RETURN v_result;
+    IF NEW.photos_url IS DISTINCT FROM OLD.photos_url THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: contractor cannot modify intake photos' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- Staff-specific field protections
+  IF v_caller_role = 'staff' THEN
+    IF NEW.description <> OLD.description THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: staff cannot modify citizen description' USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.photos_url IS DISTINCT FROM OLD.photos_url THEN
+      RAISE EXCEPTION 'unauthorized_field_mutation: staff cannot modify citizen intake photos' USING ERRCODE = '42501';
+    END IF;
+
+    -- Staff can only assign contractor via award_bid() RPC
+    IF NEW.assigned_contractor_id IS DISTINCT FROM OLD.assigned_contractor_id THEN
+      IF coalesce(pg_catalog.current_setting('nagarsaathi.in_award_bid', true), '') <> 'true' THEN
+        RAISE EXCEPTION 'unauthorized_field_mutation: contractor assignment must occur via award_bid() RPC' USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
 END;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.enforce_grievance_field_immutability() FROM public, anon, authenticated;
+
+-- 2. Hardened Status History Trigger Function (Immutable Single Authoritative Writer)
+CREATE OR REPLACE FUNCTION public.log_grievance_status_history()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user_id uuid;
+  v_notes text;
+  v_jwt_claim text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.status IS NOT DISTINCT FROM NEW.status THEN
+    RETURN NEW;
+  END IF;
+
+  v_jwt_claim := pg_catalog.current_setting('request.jwt.claim.sub', true);
+  IF v_jwt_claim IS NOT NULL AND v_jwt_claim <> '' THEN
+    v_user_id := v_jwt_claim::uuid;
+  ELSE
+    v_user_id := coalesce(
+      auth.uid(),
+      CASE
+        WHEN TG_OP = 'INSERT' THEN NEW.citizen_id
+        WHEN NEW.status = 'assigned' THEN coalesce(NEW.assigned_contractor_id, NEW.citizen_id)
+        WHEN NEW.status IN ('in_progress', 'resolved') THEN coalesce(NEW.assigned_contractor_id, NEW.citizen_id)
+        ELSE NEW.citizen_id
+      END
+    );
+  END IF;
+
+  v_notes := CASE NEW.status
+    WHEN 'filed' THEN 'Grievance filed by citizen with photographic proof'
+    WHEN 'triaged' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'filed') || ' to triaged by municipal staff'
+    WHEN 'assigned' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'triaged') || ' to assigned via contractor award'
+    WHEN 'in_progress' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'assigned') || ' to in_progress by contractor'
+    WHEN 'resolved' THEN 'Status transitioned from ' || coalesce(OLD.status::text, 'in_progress') || ' to resolved with fix proof'
+    ELSE 'Status transitioned to ' || NEW.status::text
+  END;
+
+  INSERT INTO public.status_history (
+    grievance_id,
+    status,
+    updated_by,
+    notes,
+    "timestamp"
+  )
+  VALUES (
+    NEW.id,
+    NEW.status,
+    v_user_id,
+    v_notes,
+    pg_catalog.now()
+  )
+  ON CONFLICT (grievance_id, status) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.log_grievance_status_history() FROM public, anon, authenticated;
+
+-- 3. Clean Atomic award_bid RPC (Single argument p_bid_id uuid)
+CREATE OR REPLACE FUNCTION public.award_bid(p_bid_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_bid record;
+  v_grievance record;
+  v_caller_role text;
+BEGIN
+  v_caller_role := coalesce(public.current_user_role()::text, '');
+  IF v_caller_role NOT IN ('staff', 'admin') THEN
+    RAISE EXCEPTION 'unauthorized: staff or admin role required to award bids' USING ERRCODE = '42501';
+  END IF;
+
+  -- 1. Fetch target bid
+  SELECT * INTO v_bid
+  FROM public.contractor_bids
+  WHERE id = p_bid_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'bid_not_found: %', p_bid_id USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_bid.status <> 'submitted' THEN
+    RAISE EXCEPTION 'invalid_bid_status: bid is already %', v_bid.status USING ERRCODE = 'P0001';
+  END IF;
+
+  -- 2. Pessimistic lock on grievance to prevent race conditions
+  SELECT * INTO v_grievance
+  FROM public.grievances
+  WHERE id = v_bid.grievance_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'grievance_not_found: %', v_bid.grievance_id USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_grievance.status <> 'triaged' THEN
+    RAISE EXCEPTION 'conflict_already_decided: grievance status is % (expected triaged)', v_grievance.status USING ERRCODE = 'P0001';
+  END IF;
+
+  -- 3. Verify contractor profile is approved
+  IF NOT EXISTS (
+    SELECT 1 FROM public.contractor_profiles
+    WHERE id = v_bid.contractor_id AND status = 'approved'
+  ) THEN
+    RAISE EXCEPTION 'contractor_not_approved: contractor % is not approved', v_bid.contractor_id USING ERRCODE = 'P0001';
+  END IF;
+
+  -- Authorize contractor assignment in trigger
+  PERFORM pg_catalog.set_config('nagarsaathi.in_award_bid', 'true', true);
+
+  -- 4. Mark winning bid as awarded
+  UPDATE public.contractor_bids
+  SET status = 'awarded', updated_at = pg_catalog.now()
+  WHERE id = p_bid_id;
+
+  -- 5. Mark competing submitted bids as rejected
+  UPDATE public.contractor_bids
+  SET status = 'rejected', updated_at = pg_catalog.now()
+  WHERE grievance_id = v_bid.grievance_id
+    AND id <> p_bid_id
+    AND status = 'submitted';
+
+  -- 6. Transition grievance: triaged -> assigned + assign contractor
+  -- trg_grievance_status_history records exactly 1 history row automatically
+  UPDATE public.grievances
+  SET status = 'assigned',
+      assigned_contractor_id = v_bid.contractor_id,
+      updated_at = pg_catalog.now()
+  WHERE id = v_bid.grievance_id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'success', true,
+    'grievance_id', v_bid.grievance_id,
+    'contractor_id', v_bid.contractor_id,
+    'awarded_bid_id', p_bid_id
+  );
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.award_bid(uuid) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.award_bid(uuid) TO authenticated;
 
 COMMIT;
 ```
@@ -355,7 +560,7 @@ ON CONFLICT (code) DO UPDATE SET is_active = true;
 
 ## 5. Row Level Security (RLS) Verification Queries
 
-Verify that all tables have RLS enabled and proper policies in effect.
+Verify that all 10 core tables have RLS enabled and proper policies in effect.
 
 ```sql
 SELECT 
@@ -377,6 +582,7 @@ ORDER BY tablename ASC;
 - [x] `public.status_history` -> `rowsecurity = true`
 - [x] `public.grievance_upload_reservations` -> `rowsecurity = true`
 - [x] `public.grievance_evidence` -> `rowsecurity = true`
+- [x] `public.login_attempts` -> `rowsecurity = true`
 
 ### 5.1 Test Status History Immutability
 Verify that neither updates nor deletes are permitted on `public.status_history`:
@@ -414,6 +620,8 @@ The application requires two private Supabase Storage buckets:
 1. `grievance-photos` (citizen intake evidence)
 2. `fix-photos` (contractor resolution proof)
 
+*(Note: `public.grievance_evidence` is a relational database table, NOT a storage bucket).*
+
 ### 6.1 Create & Configure Storage Buckets
 Execute via SQL Editor (or configure in Supabase Dashboard -> Storage):
 
@@ -436,7 +644,7 @@ CREATE POLICY "Citizens can upload intake photos"
     AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
--- 3. Storage RLS: Citizens can read their own grievance photos; staff can read all
+-- 3. Storage RLS: Users can read relevant grievance photos
 CREATE POLICY "Users can read relevant grievance photos"
   ON storage.objects FOR SELECT TO authenticated
   USING (
@@ -459,7 +667,7 @@ CREATE POLICY "Contractors can upload fix photos"
     AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
--- 5. Storage RLS: Public/Staff read for fix photos
+-- 5. Storage RLS: Authenticated users can read fix photos
 CREATE POLICY "Authenticated users can read fix photos"
   ON storage.objects FOR SELECT TO authenticated
   USING (bucket_id = 'fix-photos');
@@ -478,9 +686,10 @@ FROM pg_publication_tables
 WHERE pubname = 'supabase_realtime';
 ```
 
-If `grievances` or `status_history` are missing from the publication, add them:
+If `grievances`, `contractor_bids`, or `status_history` are missing from the publication, add them:
 ```sql
 ALTER PUBLICATION supabase_realtime ADD TABLE public.grievances;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.contractor_bids;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.status_history;
 ```
 
@@ -517,7 +726,6 @@ WHERE email LIKE 'test-%@nagarsaathi.org';
 ### 8.3 Verify Contractor Approval
 Approved contractors require an active profile in `public.contractor_profiles`:
 ```sql
--- Retrieve contractor user ID
 DO $$
 DECLARE
   v_contractor_id UUID;
@@ -531,9 +739,9 @@ BEGIN
       id,
       company_name,
       license_number,
-      approval_status,
+      status,
       trade_specialties,
-      jurisdiction_zones,
+      preferred_zones,
       approved_by,
       approved_at
     ) VALUES (
@@ -542,10 +750,10 @@ BEGIN
       'MUNI-LIC-2026-999',
       'approved',
       ARRAY['Roads & Potholes', 'Sewage & Drainage'],
-      ARRAY['Z-CENTRAL', 'Z-NORTH'],
+      ARRAY['Zone 1 — Central', 'Zone 2 — North'],
       v_admin_id,
       NOW()
-    ) ON CONFLICT (id) DO UPDATE SET approval_status = 'approved';
+    ) ON CONFLICT (id) DO UPDATE SET status = 'approved';
   END IF;
 END $$;
 ```
@@ -563,7 +771,6 @@ DECLARE
   v_contractor_id UUID;
   v_staff_id UUID;
   v_cat_id UUID;
-  v_zone_id UUID;
   v_grievance_id UUID;
   v_bid_id UUID;
   v_award_res JSONB;
@@ -573,15 +780,13 @@ BEGIN
   SELECT id INTO v_contractor_id FROM public.users WHERE role = 'contractor' LIMIT 1;
   SELECT id INTO v_staff_id FROM public.users WHERE role = 'staff' LIMIT 1;
   SELECT id INTO v_cat_id FROM public.categories LIMIT 1;
-  SELECT id INTO v_zone_id FROM public.zones LIMIT 1;
 
   -- 1. Citizen files grievance
   INSERT INTO public.grievances (
-    citizen_id, category_id, zone_id, title, description, priority, status
+    citizen_id, category_id, zone, description, priority, status
   ) VALUES (
-    v_citizen_id, v_cat_id, v_zone_id,
-    'Staging Test: Severe pothole on Main Road',
-    'Deep crater obstructing traffic near municipal junction',
+    v_citizen_id, v_cat_id, 'Zone 1 — Central',
+    'Staging Test: Severe pothole on Main Road near municipal junction',
     'high', 'filed'
   ) RETURNING id INTO v_grievance_id;
 
@@ -592,17 +797,16 @@ BEGIN
 
   -- 3. Contractor submits bid
   INSERT INTO public.contractor_bids (
-    grievance_id, contractor_id, bid_amount, estimated_hours, proposal_notes, status
+    grievance_id, contractor_id, amount, estimated_days, proposal_notes, status
   ) VALUES (
-    v_grievance_id, v_contractor_id, 14500.00, 24, 'Full asphalt repair crew available', 'submitted'
+    v_grievance_id, v_contractor_id, 14500.00, 2, 'Full asphalt repair crew available', 'submitted'
   ) RETURNING id INTO v_bid_id;
 
-  -- 4. Award bid via RPC
-  -- Temporarily simulate staff authentication context
-  PERFORM set_config('request.jwt.claim.sub', v_staff_id::text, true);
-  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  -- 4. Award bid via RPC (Single argument p_bid_id uuid)
+  PERFORM pg_catalog.set_config('request.jwt.claim.sub', v_staff_id::text, true);
+  PERFORM pg_catalog.set_config('request.jwt.claim.role', 'authenticated', true);
 
-  v_award_res := public.award_bid(v_grievance_id, v_bid_id, 'Awarded to lowest qualified staging bid');
+  v_award_res := public.award_bid(v_bid_id);
   RAISE NOTICE 'award_bid result: %', v_award_res;
 
   -- 5. Verify status history has exactly 3 entries (filed -> triaged -> assigned)
@@ -631,22 +835,25 @@ If issues arise during staging validation, execute this rollback script to retur
 ```sql
 BEGIN;
 
--- 1. Rollback Migration 11 (award_bid RPC)
-DROP FUNCTION IF EXISTS public.award_bid(UUID, UUID, TEXT);
+-- 1. Rollback Migration 11
+-- Restore migration 06 version of award_bid if needed
+DROP FUNCTION IF EXISTS public.award_bid(uuid);
 
--- 2. Rollback Migration 10 (grievance_status_history trigger)
+-- 2. Rollback Migration 10 (status history trigger)
 DROP TRIGGER IF EXISTS trg_grievance_status_history ON public.grievances;
-DROP FUNCTION IF EXISTS public.fn_grievance_status_history();
+DROP FUNCTION IF EXISTS public.log_grievance_status_history();
+DROP INDEX IF EXISTS idx_status_history_grievance_status;
 
--- 3. Rollback Migration 09 (contractor profile update policy)
-DROP POLICY IF EXISTS "contractors_update_own_profile" ON public.contractor_profiles;
+-- 3. Rollback Migration 09 (field immutability trigger & contractor policy)
+DROP TRIGGER IF EXISTS trg_grievance_field_immutability ON public.grievances;
+DROP FUNCTION IF EXISTS public.enforce_grievance_field_immutability();
+DROP POLICY IF EXISTS grievances_contractor_update ON public.grievances;
 
--- Restore previous baseline policy if needed
-CREATE POLICY "contractor_update_own"
-  ON public.contractor_profiles
-  FOR UPDATE
-  TO authenticated
-  USING (id = auth.uid());
+-- Restore migration 05 baseline policy
+CREATE POLICY grievances_contractor_update ON public.grievances
+  FOR UPDATE USING (
+    assigned_contractor_id = auth.uid()
+  );
 
 -- 4. Revert ledger entries
 DELETE FROM supabase_migrations.schema_migrations 
@@ -679,7 +886,7 @@ Execute manually in the browser on the staging URL:
 | 1 | **Citizen Filing** | Login as citizen -> `/dashboard/citizen/grievances/new` -> Select Category & Zone -> Attach Photo -> Submit | Grievance created with `status = 'filed'`; redirected to details view. | [ ] |
 | 2 | **Empty States** | Access views with 0 records | Displays official municipal empty states; no crash; no fallback to mock data. | [ ] |
 | 3 | **Staff Triage** | Login as staff -> `/dashboard/staff/queue` -> View filed grievance -> Set priority -> Click Triage | Status transitions to `triaged`; history timeline updates. | [ ] |
-| 4 | **Contractor Bidding** | Login as approved contractor -> `/dashboard/contractor/opportunities` -> Submit Bid (Amount + Hours) | Bid created with `status = 'submitted'`; confirmation banner shown. | [ ] |
+| 4 | **Contractor Bidding** | Login as approved contractor -> `/dashboard/contractor/opportunities` -> Submit Bid (Amount + Days) | Bid created with `status = 'submitted'`; confirmation banner shown. | [ ] |
 | 5 | **Staff Award** | Login as staff -> `/dashboard/staff/grievances/[id]` -> Review bids -> Click Award Bid | Atomic `award_bid()` executes; winning bid accepted; other bids rejected; grievance set to `assigned`. | [ ] |
 | 6 | **Contractor Execution** | Login as awarded contractor -> `/dashboard/contractor/work-orders` -> Click "Start Work" -> Attach fix photo -> Submit | Status transitions to `in_progress` -> `resolved`; fix photo uploaded to `fix-photos`. | [ ] |
 | 7 | **Admin Audit** | Login as admin -> `/admin/metrics` -> Check grievance metrics | Real counts match database; zero fake percentages; audit log shows immutable timestamps. | [ ] |
@@ -691,7 +898,7 @@ Execute manually in the browser on the staging URL:
 
 | Role | Name | Status | Signature Date |
 |---|---|---|---|
-| **Principal Software Architect** | Automated Audit Engine | **VERIFIED FOR STAGING** | November 19, 2026 |
+| **Principal Software Architect** | Automated Audit Engine | **VERIFIED FOR STAGING** | November 24, 2026 |
 | **Database Administrator** | *[Pending Human Action]* | Pending DBA Runbook Execution | _______________ |
 | **DevOps / Release Lead** | *[Pending Human Action]* | Pending Vercel Staging Deploy | _______________ |
 | **Municipal QA Lead** | *[Pending Human Action]* | Pending Section 12 Smoke Tests | _______________ |
