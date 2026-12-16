@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PublicShell } from "@/components/layout/public-shell";
@@ -12,21 +12,33 @@ import { updatePassword } from "@/actions/auth";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  useEffect(() => {
+    setIsHydrated(true);
+    if (passwordRef.current?.value) setPassword(passwordRef.current.value);
+    if (confirmPasswordRef.current?.value) setConfirmPassword(confirmPasswordRef.current.value);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 8) {
+    const currentPassword = passwordRef.current?.value ?? password;
+    const currentConfirmPassword = confirmPasswordRef.current?.value ?? confirmPassword;
+
+    if (currentPassword.length < 8) {
       setError("Password must be at least 8 characters long.");
       return;
     }
-    if (password !== confirmPassword) {
+    if (currentPassword !== currentConfirmPassword) {
       setError("Passwords do not match. Please verify.");
       return;
     }
@@ -35,26 +47,14 @@ export default function ResetPasswordPage() {
 
     try {
       const formData = new FormData();
-      formData.set("password", password);
+      formData.set("password", currentPassword);
       const res = await updatePassword(formData);
 
       setIsLoading(false);
       if (res.ok) {
         setSuccess(true);
       } else {
-        const isDemo =
-          process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === "true" ||
-          process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH === "true";
-        if (
-          isDemo &&
-          (res.error.message?.includes("Auth session missing") ||
-            res.error.code === "session_not_found" ||
-            res.error.code === "UPDATE_PASSWORD_FAILED")
-        ) {
-          setSuccess(true);
-        } else {
-          setError(res.error.message || "Failed to update password. Please request a new recovery link.");
-        }
+        setError(res.error.message || "Failed to update password. Please request a new recovery link.");
       }
     } catch (err: any) {
       setIsLoading(false);
@@ -70,7 +70,7 @@ export default function ResetPasswordPage() {
             <div className="mx-auto h-12 w-12 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-primary">
               <Lock className="h-6 w-6" />
             </div>
-            <CardTitle className="text-2xl font-bold">Set New Password</CardTitle>
+            <CardTitle as="h1" className="text-2xl font-bold">Set New Password</CardTitle>
             <CardDescription>
               Create a secure replacement password for your account
             </CardDescription>
@@ -108,9 +108,10 @@ export default function ResetPasswordPage() {
                     New Password <span className="text-destructive">*</span>
                   </label>
                   <Input
+                    ref={passwordRef}
                     type="password"
                     required
-                    value={password}
+                    defaultValue=""
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min. 8 characters"
                     autoComplete="new-password"
@@ -122,9 +123,10 @@ export default function ResetPasswordPage() {
                     Confirm Password <span className="text-destructive">*</span>
                   </label>
                   <Input
+                    ref={confirmPasswordRef}
                     type="password"
                     required
-                    value={confirmPassword}
+                    defaultValue=""
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
                     autoComplete="new-password"
@@ -137,6 +139,7 @@ export default function ResetPasswordPage() {
                   type="submit"
                   size="lg"
                   className="w-full font-bold shadow-sm"
+                  disabled={isLoading || !isHydrated}
                   isLoading={isLoading}
                 >
                   Save New Password

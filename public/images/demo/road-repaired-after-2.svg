@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Cured road surface reopened for traffic">
+  <rect width="800" height="600" fill="#f1f5f9" />
+  <rect y="210" width="800" height="390" fill="#1e293b" />
+  <rect x="120" y="395" width="160" height="16" rx="4" fill="#ffffff" />
+  <rect x="340" y="395" width="160" height="16" rx="4" fill="#ffffff" />
+  <rect x="560" y="395" width="160" height="16" rx="4" fill="#ffffff" />
+  <circle cx="690" cy="110" r="36" fill="#10b981" />
+  <path d="M672 110 L685 123 L710 96" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="40" y="40" width="360" height="64" rx="10" fill="#065f46" opacity="0.92" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#ffffff">AFTER FIX — LANE REOPENED</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#d1fae5">Verified Contractor Completion Proof #2</text>
+</svg>

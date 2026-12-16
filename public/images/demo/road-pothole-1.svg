@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Civic road pothole hazard">
+  <rect width="800" height="600" fill="#e2e8f0" />
+  <rect y="220" width="800" height="380" fill="#475569" />
+  <rect y="220" width="800" height="24" fill="#94a3b8" />
+  <rect x="60" y="385" width="120" height="14" rx="4" fill="#f8fafc" opacity="0.85" />
+  <rect x="260" y="385" width="120" height="14" rx="4" fill="#f8fafc" opacity="0.85" />
+  <rect x="540" y="385" width="120" height="14" rx="4" fill="#f8fafc" opacity="0.85" />
+  <ellipse cx="420" cy="430" rx="135" ry="56" fill="#1e293b" stroke="#cbd5e1" stroke-width="5" />
+  <ellipse cx="420" cy="438" rx="95" ry="34" fill="#0f172a" />
+  <polygon points="620,250 650,350 590,350" fill="#f97316" />
+  <rect x="582" y="348" width="76" height="12" rx="3" fill="#ea580c" />
+  <rect x="598" y="302" width="44" height="14" fill="#ffffff" />
+  <rect x="40" y="40" width="330" height="64" rx="10" fill="#0f172a" opacity="0.85" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">CIVIC EVIDENCE — ROAD HAZARD</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">Zone 1 — Central | Arterial School Crossing</text>
+</svg>

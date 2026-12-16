@@ -206,11 +206,11 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
       }
 
         // ==============================================================================
-        // Server-Side Revocation Registry (In-Memory on globalThis)
-        // AUDIT NOTE (Phase 5): This in-memory registry is strictly a process-local
-        // development and test harness convenience. It does NOT distribute across multiple
-        // serverless execution environments (e.g., Vercel Lambdas). Demo sessions must
-        // never be relied upon in deployed environments. Production identity is exclusively
+        // Server-Side Revocation Registry (Shared Persistent Cache + globalThis)
+        // AUDIT NOTE (Phase 5): This registry is strictly a development and test
+        // harness convenience. It does NOT distribute across multiple serverless
+        // execution environments (e.g., Vercel Lambdas). Demo sessions must never be
+        // relied upon in deployed environments. Production identity is exclusively
         // managed and revoked via Supabase Auth session tokens.
         // ==============================================================================
 
@@ -220,49 +220,187 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
           createdAt: number;
         }
 
+        interface PersistedDemoSessionsPayload {
+          active: Record<string, SessionRecord>;
+          revoked: string[];
+        }
+
         const globalForSessions = globalThis as unknown as {
           activeDemoSessions?: Map<string, SessionRecord>;
           revokedDemoSessionIds?: Set<string>;
+          demoSessionsMtimeMs?: number;
         };
 
-        export function getActiveSessionMap(): Map<string, SessionRecord> {
+        function getNodeModules(): {
+          fs: typeof import("fs");
+          path: typeof import("path");
+          os: typeof import("os");
+        } | null {
+          if (typeof process === "undefined" || !process.versions?.node) {
+            return null;
+          }
+          try {
+            const req = eval("require") as NodeRequire;
+            return {
+              fs: req("fs") as typeof import("fs"),
+              path: req("path") as typeof import("path"),
+              os: req("os") as typeof import("os"),
+            };
+          } catch {
+            return null;
+          }
+        }
+
+        function resolveSessionStoreFilePath(): string | null {
+          const mods = getNodeModules();
+          if (!mods) return null;
+          const { fs, path, os } = mods;
+          const cacheDir = path.join(process.cwd(), ".next", "cache");
+          try {
+            fs.mkdirSync(cacheDir, { recursive: true });
+            return path.join(cacheDir, "nagarsaathi-demo-sessions.json");
+          } catch {
+            try {
+              const tmpDir = path.join(os.tmpdir(), "nagarsaathi-cache");
+              fs.mkdirSync(tmpDir, { recursive: true });
+              return path.join(tmpDir, "nagarsaathi-demo-sessions.json");
+            } catch {
+              return null;
+            }
+          }
+        }
+
+        function syncSessionsFromDisk(): void {
           if (!globalForSessions.activeDemoSessions) {
             globalForSessions.activeDemoSessions = new Map<string, SessionRecord>();
           }
-          return globalForSessions.activeDemoSessions;
-        }
-
-        export function getRevokedSessionSet(): Set<string> {
           if (!globalForSessions.revokedDemoSessionIds) {
             globalForSessions.revokedDemoSessionIds = new Set<string>();
           }
-          return globalForSessions.revokedDemoSessionIds;
+
+          const mods = getNodeModules();
+          const filePath = resolveSessionStoreFilePath();
+          if (!mods || !filePath) return;
+
+          const { fs } = mods;
+          try {
+            if (!fs.existsSync(filePath)) return;
+            const stat = fs.statSync(filePath);
+            if (
+              typeof globalForSessions.demoSessionsMtimeMs === "number" &&
+              stat.mtimeMs <= globalForSessions.demoSessionsMtimeMs
+            ) {
+              return;
+            }
+            const raw = fs.readFileSync(filePath, "utf8");
+            if (!raw.trim()) return;
+            const parsed = JSON.parse(raw) as Partial<PersistedDemoSessionsPayload>;
+            const nextActive = new Map<string, SessionRecord>();
+            if (parsed.active && typeof parsed.active === "object") {
+              for (const [sid, rec] of Object.entries(parsed.active)) {
+                if (rec && typeof rec.exp === "number" && typeof rec.role === "string") {
+                  nextActive.set(sid, rec);
+                }
+              }
+            }
+            const nextRevoked = new Set<string>(
+              Array.isArray(parsed.revoked) ? parsed.revoked : []
+            );
+            globalForSessions.activeDemoSessions = nextActive;
+            globalForSessions.revokedDemoSessionIds = nextRevoked;
+            globalForSessions.demoSessionsMtimeMs = stat.mtimeMs;
+          } catch {
+            // Keep existing in-memory state if disk read/parse races
+          }
+        }
+
+        function persistSessionsToDisk(): void {
+          const mods = getNodeModules();
+          const filePath = resolveSessionStoreFilePath();
+          if (!mods || !filePath) return;
+          const { fs } = mods;
+
+          const activeObj: Record<string, SessionRecord> = {};
+          const active = globalForSessions.activeDemoSessions || new Map<string, SessionRecord>();
+          const nowSec = Math.floor(Date.now() / 1000);
+          for (const [sid, rec] of active.entries()) {
+            if (rec.exp > nowSec) {
+              activeObj[sid] = rec;
+            }
+          }
+
+          const revokedArr = Array.from(
+            globalForSessions.revokedDemoSessionIds || new Set<string>()
+          ).slice(-500);
+
+          const payload: PersistedDemoSessionsPayload = {
+            active: activeObj,
+            revoked: revokedArr,
+          };
+
+          const serialized = JSON.stringify(payload);
+          const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+          try {
+            fs.writeFileSync(tmpPath, serialized, "utf8");
+            try {
+              fs.renameSync(tmpPath, filePath);
+            } catch {
+              fs.writeFileSync(filePath, serialized, "utf8");
+              try {
+                fs.unlinkSync(tmpPath);
+              } catch {
+                // ignore cleanup failure
+              }
+            }
+            globalForSessions.demoSessionsMtimeMs = fs.statSync(filePath).mtimeMs;
+          } catch {
+            try {
+              if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+            } catch {
+              // ignore cleanup failure
+            }
+          }
+        }
+
+        export function getActiveSessionMap(): Map<string, SessionRecord> {
+          syncSessionsFromDisk();
+          return globalForSessions.activeDemoSessions!;
+        }
+
+        export function getRevokedSessionSet(): Set<string> {
+          syncSessionsFromDisk();
+          return globalForSessions.revokedDemoSessionIds!;
         }
 
         export function registerDemoSession(sid: string, role: UserRole, exp: number): void {
-          const active = getActiveSessionMap();
-          const revoked = getRevokedSessionSet();
+          syncSessionsFromDisk();
+          const active = globalForSessions.activeDemoSessions!;
+          const revoked = globalForSessions.revokedDemoSessionIds!;
           active.set(sid, {
             role,
             exp,
             createdAt: Math.floor(Date.now() / 1000),
           });
           revoked.delete(sid);
+          persistSessionsToDisk();
         }
 
         export function revokeDemoSession(sid: string): void {
-          const active = getActiveSessionMap();
-          const revoked = getRevokedSessionSet();
+          syncSessionsFromDisk();
+          const active = globalForSessions.activeDemoSessions!;
+          const revoked = globalForSessions.revokedDemoSessionIds!;
           active.delete(sid);
           revoked.add(sid);
+          persistSessionsToDisk();
         }
 
         export function isDemoSessionActiveLocally(sid: string): boolean {
-          const revoked = getRevokedSessionSet();
+          syncSessionsFromDisk();
+          const revoked = globalForSessions.revokedDemoSessionIds!;
           if (revoked.has(sid)) {
             return false;
           }
-          const active = getActiveSessionMap();
+          const active = globalForSessions.activeDemoSessions!;
           const session = active.get(sid);
           if (!session) {
             return false;
@@ -270,14 +408,24 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
           if (session.exp <= Math.floor(Date.now() / 1000)) {
             active.delete(sid);
             revoked.add(sid);
+            persistSessionsToDisk();
             return false;
           }
           return true;
         }
 
         export function clearAllDemoSessions(): void {
-          getActiveSessionMap().clear();
-          getRevokedSessionSet().clear();
+          if (!globalForSessions.activeDemoSessions) {
+            globalForSessions.activeDemoSessions = new Map<string, SessionRecord>();
+          } else {
+            globalForSessions.activeDemoSessions.clear();
+          }
+          if (!globalForSessions.revokedDemoSessionIds) {
+            globalForSessions.revokedDemoSessionIds = new Set<string>();
+          } else {
+            globalForSessions.revokedDemoSessionIds.clear();
+          }
+          persistSessionsToDisk();
         }
 
         // ==============================================================================
@@ -462,28 +610,34 @@ export const DEV_FALLBACK_SECRET = "nagarsaathi_dev_server_only_demo_signing_sec
 
             // Validate server-side revocation state
             if (requestOrigin) {
-              try {
+              const url = `${requestOrigin}/api/auth/demo-session?sid=${encodeURIComponent(payload.sid)}`;
+              for (let attempt = 0; attempt < 2; attempt++) {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 1500);
-                const url = `${requestOrigin}/api/auth/demo-session?sid=${encodeURIComponent(payload.sid)}`;
-                const res = await fetch(url, {
-                  signal: controller.signal,
-                  headers: { "x-internal-auth": "1" },
-                  cache: "no-store",
-                });
-                clearTimeout(timeoutId);
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                try {
+                  const res = await fetch(url, {
+                    signal: controller.signal,
+                    headers: { "x-internal-auth": "1" },
+                    cache: "no-store",
+                  });
+                  clearTimeout(timeoutId);
 
-                if (!res.ok) {
-                  return null;
-                }
+                  if (!res.ok) {
+                    return null;
+                  }
 
-                const data = await res.json();
-                if (!data || data.active !== true) {
-                  return null;
+                  const data = await res.json();
+                  if (!data || data.active !== true) {
+                    return null;
+                  }
+                  break;
+                } catch {
+                  clearTimeout(timeoutId);
+                  if (attempt === 1) {
+                    // Internal fetch failed or timed out after retry: fail closed
+                    return null;
+                  }
                 }
-              } catch {
-                // Internal fetch failed or timed out: fail closed
-                return null;
               }
             } else {
               if (!isDemoSessionActiveLocally(payload.sid)) {

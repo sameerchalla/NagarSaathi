@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Road subsidence near dispensary">
+  <rect width="800" height="600" fill="#f1f5f9" />
+  <rect x="520" y="80" width="220" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="3" />
+  <rect x="615" y="110" width="30" height="70" fill="#dc2626" />
+  <rect x="595" y="130" width="70" height="30" fill="#dc2626" />
+  <rect y="250" width="800" height="350" fill="#334155" />
+  <ellipse cx="340" cy="420" rx="170" ry="68" fill="#1e293b" stroke="#ef4444" stroke-width="5" stroke-dasharray="14 8" />
+  <rect x="40" y="40" width="370" height="64" rx="10" fill="#991b1b" opacity="0.92" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#ffffff">CRITICAL ACCESS OBSTRUCTION</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#fee2e2">Zone 1 — Central | Sector 2 Dispensary</text>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Completed hot-mix asphalt road repair">
+  <rect width="800" height="600" fill="#e2e8f0" />
+  <rect y="210" width="800" height="390" fill="#334155" />
+  <rect y="210" width="800" height="22" fill="#94a3b8" />
+  <rect x="220" y="340" width="360" height="140" rx="12" fill="#1e293b" stroke="#10b981" stroke-width="4" />
+  <rect x="60" y="405" width="120" height="14" rx="4" fill="#f8fafc" />
+  <rect x="620" y="405" width="120" height="14" rx="4" fill="#f8fafc" />
+  <rect x="40" y="40" width="360" height="64" rx="10" fill="#065f46" opacity="0.92" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#ffffff">AFTER FIX — HOT-MIX SEAL COAT</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#d1fae5">Verified Contractor Completion Proof #1</text>
+</svg>

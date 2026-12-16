@@ -22,6 +22,11 @@ export type Database = {
           name: string;
           email: string;
           role: Database["public"]["Enums"]["user_role"];
+          status: Database["public"]["Enums"]["account_status"];
+          must_change_password: boolean;
+          suspended_at: string | null;
+          suspended_by: string | null;
+          first_login_at: string | null;
           confirmed_at: string | null;
           created_at: string;
           updated_at: string;
@@ -31,6 +36,11 @@ export type Database = {
           name: string;
           email: string;
           role?: Database["public"]["Enums"]["user_role"];
+          status?: Database["public"]["Enums"]["account_status"];
+          must_change_password?: boolean;
+          suspended_at?: string | null;
+          suspended_by?: string | null;
+          first_login_at?: string | null;
           confirmed_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -40,11 +50,24 @@ export type Database = {
           name?: string;
           email?: string;
           role?: Database["public"]["Enums"]["user_role"];
+          status?: Database["public"]["Enums"]["account_status"];
+          must_change_password?: boolean;
+          suspended_at?: string | null;
+          suspended_by?: string | null;
+          first_login_at?: string | null;
           confirmed_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "users_suspended_by_fkey";
+            columns: ["suspended_by"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          }
+        ];
       };
       categories: {
         Row: {
@@ -399,6 +422,91 @@ export type Database = {
           }
         ];
       };
+      staff_zone_assignments: {
+        Row: {
+          user_id: string;
+          zone: string;
+          assigned_by: string | null;
+          assigned_at: string;
+        };
+        Insert: {
+          user_id: string;
+          zone: string;
+          assigned_by?: string | null;
+          assigned_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          zone?: string;
+          assigned_by?: string | null;
+          assigned_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "staff_zone_assignments_assigned_by_fkey";
+            columns: ["assigned_by"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "staff_zone_assignments_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "staff_zone_assignments_zone_fkey";
+            columns: ["zone"];
+            isOneToOne: false;
+            referencedRelation: "zones";
+            referencedColumns: ["name"];
+          }
+        ];
+      };
+      account_management_audit: {
+        Row: {
+          id: string;
+          actor_id: string | null;
+          target_user_id: string | null;
+          action: Database["public"]["Enums"]["account_audit_action"];
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_id?: string | null;
+          target_user_id?: string | null;
+          action: Database["public"]["Enums"]["account_audit_action"];
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          actor_id?: string | null;
+          target_user_id?: string | null;
+          action?: Database["public"]["Enums"]["account_audit_action"];
+          metadata?: Json;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "account_management_audit_actor_id_fkey";
+            columns: ["actor_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "account_management_audit_target_user_id_fkey";
+            columns: ["target_user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
     };
     Views: {
       v_grievance_metrics: {
@@ -469,6 +577,18 @@ export type Database = {
     };
     Enums: {
       user_role: "citizen" | "staff" | "contractor" | "admin";
+      account_status: "active" | "pending_first_login" | "suspended";
+      account_audit_action:
+        | "officer_provisioned"
+        | "admin_provisioned"
+        | "account_suspended"
+        | "account_reactivated"
+        | "temporary_password_generated"
+        | "temporary_password_reset"
+        | "first_login_completed"
+        | "zone_assigned"
+        | "zone_removed"
+        | "profile_updated";
       grievance_status: "filed" | "triaged" | "assigned" | "in_progress" | "resolved";
       priority_level: "low" | "medium" | "high" | "critical";
       profile_status: "pending" | "approved" | "rejected";

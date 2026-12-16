@@ -8,17 +8,22 @@ import { User, ShieldCheck, HardHat, Building2, RotateCcw, Sparkles, Loader2 } f
 import { cn } from "@/lib/utils";
 import { switchDemoPersona } from "@/actions/auth";
 
-export function DemoRoleSwitcher() {
+export function DemoRoleSwitcher({
+  isDemoEnabled,
+}: {
+  isDemoEnabled?: boolean;
+} = {}) {
   const router = useRouter();
   const { currentUser, switchRole, resetDemoData } = useNagarSaathiStore();
   const [switchingRole, setSwitchingRole] = useState<string | null>(null);
 
   // Demo Mode is strictly development/preview only. Disabled in production environments.
-  const isDemoEnabled =
-    process.env.NODE_ENV !== "production" ||
-    process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH === "true";
+  const demoEnabled =
+    isDemoEnabled ??
+    (process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH === "true" ||
+      process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === "true");
 
-  if (!isDemoEnabled) {
+  if (!demoEnabled) {
     return null;
   }
 
@@ -56,6 +61,7 @@ export function DemoRoleSwitcher() {
       if (res.ok) {
         switchRole(role);
         router.push(res.data.redirectUrl);
+        router.refresh();
       }
     } catch (err) {
       console.error("Failed to switch demo persona:", err);

@@ -1,10 +1,16 @@
 import React from "react";
+import { getCurrentUser } from "@/actions/auth";
 import { AppShell } from "@/components/layout/app-shell";
 
-export default function DashboardLayout({
+export const dynamic = "force-dynamic";
+
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <AppShell>{children}</AppShell>;
+  const res = await getCurrentUser();
+  const initialUser = res.ok ? res.data : null;
+
+  return <AppShell initialUser={initialUser}>{children}</AppShell>;
 }

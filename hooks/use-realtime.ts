@@ -26,7 +26,8 @@ export type UseRealtimeOptions = {
  * Follows the contract from architecture.md §5.2.
  * Supports both object options and legacy positional parameters.
  * Deduplicates events across re-joins, triggers server reconciliation on reconnect
- * and tab visibility restore, and handles unmount cleanup strictly.
+ * and tab visibility restore (when an authenticated Supabase session exists),
+ * and handles unmount cleanup strictly without triggering reconcile on unmount.
  */
 export function useRealtime(
   optionsOrChannel: string | UseRealtimeOptions,
@@ -68,6 +69,10 @@ export function useRealtime(
   const seen = useRef<Map<string, number>>(new Map()); // dedup: commit_timestamp+id, 30s TTL
   const wasDisconnected = useRef(false);
 
+  const subsRef = useRef(subs);
+  subsRef.current = subs;
+  const subsKey = JSON.stringify(subs);
+
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -78,65 +83,98 @@ export function useRealtime(
   onReconcileRef.current = onReconcile;
 
   useEffect(() => {
-    if (subs.length === 0 && !onReconcileRef.current) return;
+    const activeSubs = subsRef.current;
+    if (activeSubs.length === 0 && !onReconcileRef.current) return;
 
+    let active = true;
     const supabase = createClient();
-    const channel = supabase.channel(channelName);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let visibilityAttached = false;
 
-    for (const s of subs) {
-      channel.on(
-        "postgres_changes",
-        {
-          event: s.event || "*",
-          schema: "public",
-          table: s.table,
-          filter: s.filter,
-        },
-        (payload) => {
-          const row = (payload.new ?? payload.old) as { id?: string } | undefined;
-          const key = `${payload.commit_timestamp}:${payload.table}:${row?.id ?? ""}`;
-          const now = Date.now();
-
-          // Prune seen entries older than 30s
-          for (const [k, t] of seen.current) {
-            if (now - t > 30_000) seen.current.delete(k);
-          }
-
-          if (seen.current.has(key)) return; // dedup across reconnects
-          seen.current.set(key, now);
-
-          onChangeRef.current?.(payload);
-          onReconcileRef.current?.();
-        }
-      );
-    }
-
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") {
-        onStatusRef.current?.("live");
-        if (wasDisconnected.current) {
-          // Reconnection gap healing: trigger authoritative server-side reconciliation
-          onReconcileRef.current?.();
-          wasDisconnected.current = false;
-        }
-      }
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-        wasDisconnected.current = true;
-        onStatusRef.current?.("reconnecting");
-      }
-    });
-
-    // Reconnection listener on tab visibility restore
     const handleVisibilityChange = () => {
+      if (!active) return;
       if (document.visibilityState === "visible") {
         onReconcileRef.current?.();
       }
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    async function initRealtime() {
+      try {
+        // In demo mode without a Supabase Auth JWT session, skip realtime websocket
+        // subscriptions and background reconcile POSTs to avoid aborted requests.
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!active || !session?.user) {
+          return;
+        }
+
+        const rtChannel = supabase.channel(channelName);
+        channel = rtChannel;
+
+        for (const s of activeSubs) {
+          rtChannel.on(
+            "postgres_changes",
+            {
+              event: s.event || "*",
+              schema: "public",
+              table: s.table,
+              filter: s.filter,
+            },
+            (payload) => {
+              if (!active) return;
+              const row = (payload.new ?? payload.old) as { id?: string } | undefined;
+              const key = `${payload.commit_timestamp}:${payload.table}:${row?.id ?? ""}`;
+              const now = Date.now();
+
+              // Prune seen entries older than 30s
+              for (const [k, t] of seen.current) {
+                if (now - t > 30_000) seen.current.delete(k);
+              }
+
+              if (seen.current.has(key)) return; // dedup across reconnects
+              seen.current.set(key, now);
+
+              onChangeRef.current?.(payload);
+              onReconcileRef.current?.();
+            }
+          );
+        }
+
+        rtChannel.subscribe((status) => {
+          if (!active) return;
+          if (status === "SUBSCRIBED") {
+            onStatusRef.current?.("live");
+            if (wasDisconnected.current) {
+              // Reconnection gap healing: trigger authoritative server-side reconciliation
+              onReconcileRef.current?.();
+              wasDisconnected.current = false;
+            }
+          }
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            wasDisconnected.current = true;
+            onStatusRef.current?.("reconnecting");
+          }
+        });
+
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+        visibilityAttached = true;
+      } catch {
+        // Ignore realtime initialization failures when session is unavailable
+      }
+    }
+
+    void initRealtime();
 
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      void supabase.removeChannel(channel);
+      active = false;
+      if (visibilityAttached) {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
     };
-  }, [channelName, JSON.stringify(subs)]);
+  }, [channelName, subsKey]);
 }

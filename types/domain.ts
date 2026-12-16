@@ -1,5 +1,19 @@
 export type UserRole = "citizen" | "staff" | "contractor" | "admin";
 
+export type AccountStatus = "active" | "pending_first_login" | "suspended";
+
+export type AccountAuditAction =
+  | "officer_provisioned"
+  | "admin_provisioned"
+  | "account_suspended"
+  | "account_reactivated"
+  | "temporary_password_generated"
+  | "temporary_password_reset"
+  | "first_login_completed"
+  | "zone_assigned"
+  | "zone_removed"
+  | "profile_updated";
+
 export type GrievanceStatus = "filed" | "triaged" | "assigned" | "in_progress" | "resolved";
 
 export type PriorityLevel = "low" | "medium" | "high" | "critical";
@@ -13,9 +27,32 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  status?: AccountStatus;
+  must_change_password?: boolean;
+  suspended_at?: string | null;
+  suspended_by?: string | null;
+  first_login_at?: string | null;
   confirmed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface StaffZoneAssignment {
+  user_id: string;
+  zone: string;
+  assigned_by: string | null;
+  assigned_at: string;
+}
+
+export interface AccountManagementAudit {
+  id: string;
+  actor_id: string | null;
+  actor_name?: string | null;
+  target_user_id: string | null;
+  target_user_name?: string | null;
+  action: AccountAuditAction;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface Category {

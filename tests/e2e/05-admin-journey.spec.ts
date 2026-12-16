@@ -69,10 +69,10 @@ test("Contractor verification queue: review, approve, and reject with required r
 
 test("User governance directory supports search and role display", async ({ page }) => {
   await page.goto("/admin/users");
-  await expect(page.locator("h1")).toContainText(/User Account Management/i);
+  await expect(page.locator("h1")).toContainText(/Staff & Access Management/i);
 
   // Search bar
-  const searchInput = page.getByPlaceholder(/Search by name, email, or role/i);
+  const searchInput = page.getByPlaceholder(/Search accounts by name or email/i);
   await expect(searchInput).toBeVisible();
 
   // Verify user directory content is rendered (either populated table or valid empty state)

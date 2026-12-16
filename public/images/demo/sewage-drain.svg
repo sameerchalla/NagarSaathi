@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Sewage manhole backflow hazard">
+  <rect width="800" height="600" fill="#e2e8f0" />
+  <rect y="230" width="800" height="370" fill="#475569" />
+  <ellipse cx="400" cy="400" rx="180" ry="70" fill="#0e7490" opacity="0.55" />
+  <circle cx="400" cy="390" r="68" fill="#1e293b" stroke="#94a3b8" stroke-width="8" />
+  <circle cx="400" cy="390" r="46" fill="#0f172a" />
+  <rect x="40" y="40" width="350" height="64" rx="10" fill="#0f172a" opacity="0.85" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">SEWAGE &amp; DRAINAGE OVERFLOW</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">Zone 2 — North Ridge | Residential Lane</text>
+</svg>

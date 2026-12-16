@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Municipal water supply pipe leakage">
+  <rect width="800" height="600" fill="#e2e8f0" />
+  <rect y="280" width="800" height="320" fill="#475569" />
+  <rect x="80" y="340" width="640" height="44" rx="8" fill="#64748b" />
+  <ellipse cx="400" cy="460" rx="190" ry="62" fill="#0284c7" opacity="0.65" />
+  <path d="M400 384 Q380 420 400 448 Q420 420 400 384 Z" fill="#38bdf8" />
+  <rect x="40" y="40" width="350" height="64" rx="10" fill="#0369a1" opacity="0.92" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#ffffff">WATER MAIN PIPELINE LEAKAGE</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#e0f2fe">Zone 1 — Central | Active Repair Crew</text>
+</svg>

@@ -16,7 +16,9 @@
 .env.production
 .env.staging
 
-# Test results and Playwright reports
+# Test suites, config, results, and Playwright reports
+/tests/
+playwright.config.ts
 /test-results/
 /playwright-report/
 /blob-report/
@@ -27,12 +29,15 @@
 /supabase/.temp/
 .supabase/
 
-# Debug and runtime logs
+# Debug, runtime logs, and caches
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 *.log
+.eslintcache
+*.tmp
+*.bak
 
 # System and OS files
 .DS_Store
@@ -55,13 +60,17 @@ $RECYCLE.BIN/
 *.tsbuildinfo
 next-env.d.ts
 
-# Documentation
+# Documentation and audit reports
 /docs/
 /doc/
 /documentation/
 *.doc
 *.docx
 *.pdf
+*_REPORT.md
+*_CHECKLIST.md
+*-report.md
+STAGING_EXECUTION_PACKAGE.md
 CODEBASE_AUDIT_REPORT.md
 PLAYWRIGHT_E2E_REPORT.md
 REMAINING_ISSUES.md

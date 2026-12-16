@@ -51,11 +51,11 @@ export async function GET(request: Request) {
 
   const user = data.user;
 
-  // Retrieve role strictly from authoritative database table public.users
+  // Retrieve role and lifecycle state strictly from authoritative database table public.users
   // NEVER trust client-provided user_metadata to avoid privilege escalation spoofing
   const { data: userProfile, error: profileError } = await supabase
     .from("users")
-    .select("role, confirmed_at")
+    .select("role, status, must_change_password, confirmed_at")
     .eq("id", user.id)
     .single();
 
@@ -64,6 +64,15 @@ export async function GET(request: Request) {
     // Safe default to citizen dashboard if profile row is delayed
     const safeTarget = getSafeRedirectUrl(rawNext, origin, "/dashboard/citizen");
     return NextResponse.redirect(safeTarget);
+  }
+
+  if (userProfile.status === "suspended") {
+    await supabase.auth.signOut();
+    return NextResponse.redirect(`${origin}/login?error=account_suspended`);
+  }
+
+  if (userProfile.must_change_password || userProfile.status === "pending_first_login") {
+    return NextResponse.redirect(`${origin}/auth/first-login`);
   }
 
   const role = userProfile.role;
@@ -80,6 +89,11 @@ export async function GET(request: Request) {
     if (!contractorProfile || contractorProfile.status === "pending" || contractorProfile.status === "rejected") {
       targetDashboard = "/dashboard/contractor/onboarding";
     }
+  }
+
+  // Strictly block staff/admin accounts from landing on public /reset-password
+  if ((role === "staff" || role === "admin") && rawNext?.trim().startsWith("/reset-password")) {
+    return NextResponse.redirect(`${origin}${targetDashboard}`);
   }
 
   const safeRedirect = getSafeRedirectUrl(rawNext, origin, targetDashboard);

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Market block sunken asphalt and storm gutter">
+  <rect width="800" height="600" fill="#e2e8f0" />
+  <rect x="0" y="200" width="800" height="400" fill="#475569" />
+  <rect x="0" y="200" width="800" height="36" fill="#cbd5e1" />
+  <rect x="260" y="250" width="280" height="120" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="4" />
+  <line x1="285" y1="275" x2="285" y2="345" stroke="#64748b" stroke-width="8" />
+  <line x1="325" y1="275" x2="325" y2="345" stroke="#64748b" stroke-width="8" />
+  <line x1="365" y1="275" x2="365" y2="345" stroke="#64748b" stroke-width="8" />
+  <line x1="405" y1="275" x2="405" y2="345" stroke="#64748b" stroke-width="8" />
+  <line x1="445" y1="275" x2="445" y2="345" stroke="#64748b" stroke-width="8" />
+  <line x1="485" y1="275" x2="485" y2="345" stroke="#64748b" stroke-width="8" />
+  <rect x="40" y="40" width="360" height="64" rx="10" fill="#0f172a" opacity="0.85" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">SUNKEN GUTTER &amp; ASPHALT</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">Zone 4 — East Market | Block C</text>
+</svg>

@@ -32,19 +32,47 @@ interface NavItem {
   icon: typeof LayoutDashboard;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export interface AppShellUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  confirmed_at?: string | null;
+  created_at?: string;
+}
+
+export function AppShell({
+  children,
+  initialUser,
+}: {
+  children: React.ReactNode;
+  initialUser?: AppShellUser | null;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [liveUser, setLiveUser] = useState<{ id: string; name: string; email: string; role: string } | null>(null);
+  const [liveUser, setLiveUser] = useState<AppShellUser | null>(initialUser ?? null);
 
   useEffect(() => {
-    getCurrentUser().then((res) => {
-      if (res.ok && res.data) {
-        setLiveUser(res.data);
-      }
-    }).catch(() => {});
-  }, []);
+    if (initialUser !== undefined) {
+      setLiveUser(initialUser);
+    }
+  }, [initialUser]);
+
+  useEffect(() => {
+    if (initialUser !== undefined) return;
+    let active = true;
+    getCurrentUser()
+      .then((res) => {
+        if (active && res.ok && res.data) {
+          setLiveUser(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialUser]);
 
   // Safely infer initial shell role from the active route pathname
   const initialRole: UserRole = pathname.startsWith("/admin")
@@ -55,17 +83,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? "staff"
     : "citizen";
 
-  const activeUser = liveUser ? {
-    id: liveUser.id,
-    name: liveUser.name,
-    email: liveUser.email,
-    role: liveUser.role as UserRole,
-  } : {
-    id: "",
-    name: "User",
-    email: "",
-    role: initialRole,
-  };
+  const activeUser = liveUser
+    ? {
+        id: liveUser.id,
+        name: liveUser.name,
+        email: liveUser.email,
+        role: liveUser.role as UserRole,
+      }
+    : {
+        id: "",
+        name: "",
+        email: "",
+        role: initialRole,
+      };
 
   // Enforce role-scoped boundary ONLY after live session resolution
   useEffect(() => {
@@ -108,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     admin: [
       { label: "System Health", href: "/admin", icon: LayoutDashboard },
       { label: "Verifications", href: "/admin/contractors", icon: ShieldCheck },
-      { label: "User Accounts", href: "/admin/users", icon: Users },
+      { label: "Staff & Access Management", href: "/admin/users", icon: Users },
       { label: "Grievances", href: "/admin/grievances", icon: Eye },
       { label: "Admin Profile", href: "/admin/profile", icon: User },
     ],
@@ -132,7 +162,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-foreground">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-foreground overflow-x-clip">
       {/* Skip Link for accessibility */}
       <a
         href="#main-authenticated-content"
@@ -155,7 +185,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           {/* Logo & Portal Label */}
-          <Link href={`/dashboard/${activeUser.role === "admin" ? "" : activeUser.role}`} className="flex items-center gap-2.5">
+          <Link
+            href={activeUser.role === "admin" ? "/admin" : `/dashboard/${activeUser.role}`}
+            className="flex items-center gap-2.5"
+          >
             <div className="h-9 w-9 rounded-md bg-primary flex items-center justify-center text-white shadow-sm">
               <Building2 className="h-5 w-5" />
             </div>
@@ -184,9 +217,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* User profile dropdown snippet */}
           <div className="flex items-center gap-2 border-l border-slate-200 pl-3 sm:pl-4">
             <div className="text-right hidden sm:block">
-              <span className="text-xs font-bold text-slate-800 block leading-tight">
-                {activeUser.name || "Authenticated"}
-              </span>
+              {activeUser.name ? (
+                <span className="text-xs font-bold text-slate-800 block leading-tight">
+                  {activeUser.name}
+                </span>
+              ) : (
+                <span
+                  className="h-3.5 w-20 bg-slate-200 rounded block animate-pulse mb-0.5"
+                  aria-hidden="true"
+                />
+              )}
               <span className="text-[11px] text-slate-500 block capitalize">
                 {activeUser.role}
               </span>
@@ -240,8 +280,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="text-slate-500 font-semibold uppercase text-[10px] tracking-wide">
               Active Session
             </div>
-            <div className="font-bold text-slate-900 truncate">{activeUser.name}</div>
-            <div className="text-slate-500 truncate">{activeUser.email}</div>
+            {activeUser.name ? (
+              <div className="font-bold text-slate-900 truncate">{activeUser.name}</div>
+            ) : (
+              <div className="h-4 w-24 bg-slate-200 rounded animate-pulse" aria-hidden="true" />
+            )}
+            {activeUser.email ? (
+              <div className="text-slate-500 truncate">{activeUser.email}</div>
+            ) : null}
           </div>
         </aside>
 

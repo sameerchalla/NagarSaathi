@@ -55,3 +55,19 @@ export async function authenticateAsDemoPersona(
     ]);
   }
 }
+
+/**
+ * Playwright Test Helper: Resets the server-side demo store to its initial seeded state.
+ */
+export async function resetDemoStore(
+  baseUrl: string = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000"
+): Promise<void> {
+  const res = await fetch(`${baseUrl}/api/auth/demo-session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "resetDemoStore" }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to reset demo store: HTTP ${res.status}`);
+  }
+}

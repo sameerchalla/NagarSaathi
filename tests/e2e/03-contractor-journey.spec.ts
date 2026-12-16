@@ -12,29 +12,32 @@ test("Contractor dashboard renders verification banner, active work orders, and 
   await expect(page.locator("h1")).toContainText(/Contractor Operations Hub/i);
 
   // Verification banner / status badge
-  await expect(page.getByText(/Verified & Approved Contractor|Verification Pending/i).first()).toBeVisible();
+  await expect(page.getByText(/Verified & Approved Contractor|Verification Pending|Contractor Onboarding Incomplete/i).first()).toBeVisible();
 
   // Summary cards
   await expect(page.getByText("Active Work Orders", { exact: true })).toBeVisible();
   await expect(page.getByText("Active Submitted Bids", { exact: false })).toBeVisible();
 
   // Direct navigation links
-  await expect(page.getByRole("button", { name: /View Matching Work|Review Submitted Profile/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /View Matching Work|Review Submitted Profile|Review Submitted Application|Complete Contractor Onboarding/i })).toBeVisible();
 });
 
 test("Contractor onboarding form enforces business validation and license rules", async ({ page }) => {
   await page.goto("/dashboard/contractor/onboarding");
   await expect(page.locator("h1")).toContainText(/Contractor Onboarding/i);
 
-  // If profile is already approved, click edit button to enter edit mode
+  // If profile is already approved or pending, click edit button to enter edit mode
   const editBtn = page.getByRole("button", { name: /Update Profile & Zones|Modify Submitted Information/i });
-  if (await editBtn.isVisible()) {
+  try {
+    await editBtn.waitFor({ state: "visible", timeout: 4000 });
     await editBtn.click();
+  } catch {
+    // Already in edit mode (new contractor registration)
   }
 
   // Form fields
-  const businessInput = page.getByPlaceholder("e.g. Patel Civic Infra & Roadworks");
-  const licenseInput = page.getByPlaceholder("e.g. MUNI/PWD/2024/0981");
+  const businessInput = page.getByPlaceholder(/e.g. (Apex|Patel)/i);
+  const licenseInput = page.getByPlaceholder(/e.g. MUNI\/PWD\//i);
 
   await expect(businessInput).toBeVisible();
   await expect(licenseInput).toBeVisible();
@@ -56,9 +59,8 @@ test("Opportunities feed displays matching triaged grievances and allows bid sub
   await expect(page.locator("h1")).toContainText(/Matching Work Opportunities|Opportunities/i);
 
   // If opportunity cards exist
-  const opportunityCard = page.locator("div[class*='border']").filter({ hasText: /TRIAGED/i }).first();
-  if (await opportunityCard.isVisible()) {
-    const inspectBtn = opportunityCard.getByRole("link").first();
+  const inspectBtn = page.getByRole("link", { name: /Inspect & Submit Bid|View Submitted Bid/i }).first();
+  if (await inspectBtn.isVisible()) {
     await inspectBtn.click();
     await page.waitForURL(/\/dashboard\/contractor\/opportunities\/.+/, { timeout: 10000 });
 
@@ -96,7 +98,7 @@ test("Work order execution: start work and submit fix confirmation with proof", 
     // If in IN_PROGRESS state, verify fix confirmation form is rendered
     const fixForm = page.getByText(/Submit Fix Confirmation/i);
     if (await fixForm.isVisible()) {
-      await expect(page.getByText(/Closing Notes/i).first()).toBeVisible();
+      await expect(page.getByText(/Closing (Audit )?Notes/i).first()).toBeVisible();
     }
   }
 });

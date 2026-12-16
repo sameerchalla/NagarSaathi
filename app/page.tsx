@@ -104,11 +104,11 @@ export default function LandingPage() {
             <span>Digital Civic Redressal & Dispatch Platform</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 max-w-4xl mx-auto leading-tight">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 max-w-4xl mx-auto leading-tight break-words">
             Accountable Civic Grievance Resolution for Modern Municipalities
           </h1>
 
-          <p className="text-lg sm:text-xl text-slate-600 max-w-2xl mx-auto leading-relaxed">
+          <p className="text-base sm:text-xl text-slate-600 max-w-2xl mx-auto leading-relaxed">
             NagarSaathi connects citizens, municipal triage officers, and verified trade contractors on a transparent 5-state lifecycle with photographic proof and strict SLA accountability.
           </p>
 
@@ -127,21 +127,21 @@ export default function LandingPage() {
           </div >
 
     {/* Key Metric Highlights */ }
-    < div className = "pt-10 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-3xl mx-auto text-left" >
-            <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-sm">
-              <div className="text-2xl font-bold text-slate-900 font-mono">&lt; 3 mins</div>
+    < div className = "pt-10 grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-3xl mx-auto text-left" >
+            <div className="p-3 sm:p-4 rounded-lg bg-white border border-slate-200 shadow-sm min-w-0">
+              <div className="text-lg sm:text-2xl font-bold text-slate-900 font-mono break-words">&lt; 3 mins</div>
               <div className="text-xs text-slate-500 font-medium mt-1">Average Filing Duration</div>
             </div>
-            <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-sm">
-              <div className="text-2xl font-bold text-primary font-mono">&lt; 72 hours</div>
+            <div className="p-3 sm:p-4 rounded-lg bg-white border border-slate-200 shadow-sm min-w-0">
+              <div className="text-lg sm:text-2xl font-bold text-primary font-mono break-words">&lt; 72 hours</div>
               <div className="text-xs text-slate-500 font-medium mt-1">Target Resolution Clock</div>
             </div>
-            <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-sm">
-              <div className="text-2xl font-bold text-emerald-700 font-mono">100% Verified</div>
+            <div className="p-3 sm:p-4 rounded-lg bg-white border border-slate-200 shadow-sm min-w-0">
+              <div className="text-lg sm:text-2xl font-bold text-emerald-700 font-mono break-words">100% Verified</div>
               <div className="text-xs text-slate-500 font-medium mt-1">Before & After Photo Proof</div>
             </div>
-            <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-sm">
-              <div className="text-2xl font-bold text-slate-900 font-mono">5 States</div>
+            <div className="p-3 sm:p-4 rounded-lg bg-white border border-slate-200 shadow-sm min-w-0">
+              <div className="text-lg sm:text-2xl font-bold text-slate-900 font-mono break-words">5 States</div>
               <div className="text-xs text-slate-500 font-medium mt-1">Auditable Lifecycle</div>
             </div>
           </div >

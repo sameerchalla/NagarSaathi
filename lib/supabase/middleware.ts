@@ -8,6 +8,7 @@ import {
   isDemoAuthAllowed,
   verifyDemoSessionToken,
 } from "@/lib/demo-session";
+import { getDemoUserById } from "@/lib/demo-store";
 
 /**
  * NagarSaathi — Next.js 15 Session Refresh & Role Route Protection Middleware
@@ -74,6 +75,8 @@ export async function updateSession(request: NextRequest) {
     const pathname = request.nextUrl.pathname;
     const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register");
     const isProtectedRoute = pathname.startsWith("/dashboard") || pathname.startsWith("/admin");
+    const isFirstLoginRoute = pathname === "/auth/first-login" || pathname === "/first-login";
+    const isSignoutRoute = pathname.startsWith("/auth/signout") || pathname.startsWith("/api/auth");
 
     // 1. Check for authentic Supabase Auth Session
     const hasAuthCookie = request.cookies.getAll().some(
@@ -87,28 +90,63 @@ export async function updateSession(request: NextRequest) {
     }
 
     if (user) {
-      // Resolve verified role strictly from public.users (never user_metadata)
+      // Resolve verified role, status, and first-login requirements strictly from public.users
       let userRole = "citizen";
+      let userStatus = "active";
+      let mustChangePassword = false;
+
       const { data: profile } = await supabase
         .from("users")
-        .select("role")
+        .select("role, status, must_change_password")
         .eq("id", user.id)
         .single();
 
-      if (profile?.role) {
-        userRole = profile.role;
+      if (profile) {
+        if (profile.role) userRole = profile.role;
+        if (profile.status) userStatus = profile.status;
+        mustChangePassword = Boolean(
+          profile.must_change_password || profile.status === "pending_first_login"
+        );
+      }
+
+      // A. Account Suspension Check (Fail Closed Immediately)
+      if (userStatus === "suspended") {
+        await supabase.auth.signOut();
+        const redirectUrl = new URL("/login", request.url);
+        redirectUrl.searchParams.set("error", "account_suspended");
+        const suspendedResponse = NextResponse.redirect(redirectUrl);
+        // Clear all session tokens
+        request.cookies.getAll().forEach((c) => {
+          if (c.name.startsWith("sb-") && c.name.includes("-auth-token")) {
+            suspendedResponse.cookies.delete(c.name);
+          }
+        });
+        return suspendedResponse;
+      }
+
+      // B. Mandatory First-Login Password Change Enforcement
+      if (mustChangePassword) {
+        if (!isFirstLoginRoute && !isSignoutRoute) {
+          return NextResponse.redirect(new URL("/auth/first-login", request.url));
+        }
+        return supabaseResponse;
       }
 
       const ownDashboard = userRole === "admin" ? "/admin" : `/dashboard/${userRole}`;
 
-      // Redirect authenticated user away from public login/register
+      // C. Active User Visiting First-Login Page (Redirect to Own Dashboard)
+      if (isFirstLoginRoute && userStatus === "active" && !mustChangePassword) {
+        return NextResponse.redirect(new URL(ownDashboard, request.url));
+      }
+
+      // D. Redirect authenticated user away from public login/register
       if (isAuthRoute) {
         const rawNext = request.nextUrl.searchParams.get("next");
         const safeDestination = getSafeRoleDestination(rawNext, userRole, ownDashboard);
         return NextResponse.redirect(new URL(safeDestination, request.url));
       }
 
-      // Enforce strict role-scoped prefix boundaries
+      // E. Enforce strict role-scoped prefix boundaries
       if (pathname.startsWith("/admin") && userRole !== "admin") {
         return NextResponse.redirect(new URL(ownDashboard, request.url));
       }
@@ -128,14 +166,45 @@ export async function updateSession(request: NextRequest) {
     // 2. Non-Production Demo Session Validation (Cryptographically signed, server-issued)
     if (isDemoAuthAllowed()) {
       const demoToken = request.cookies.get(DEMO_COOKIE_NAME)?.value;
-      const verifiedDemoSession = await verifyDemoSessionToken(
-        demoToken,
-        request.nextUrl.origin
-      );
+      const verifiedDemoSession = await verifyDemoSessionToken(demoToken);
 
       if (verifiedDemoSession) {
         const demoRole = verifiedDemoSession.role;
         const ownDashboard = demoRole === "admin" ? "/admin" : `/dashboard/${demoRole}`;
+
+        // Check demo store user status locally without external Supabase network query
+        let demoStatus = "active";
+        let demoMustChangePassword = false;
+
+        const demoProfile = getDemoUserById(verifiedDemoSession.userId);
+        if (demoProfile) {
+          if (demoProfile.status) demoStatus = demoProfile.status;
+          demoMustChangePassword = Boolean(
+            demoProfile.must_change_password || demoProfile.status === "pending_first_login"
+          );
+        }
+
+        // A. Demo Account Suspension Check
+        if (demoStatus === "suspended") {
+          const redirectUrl = new URL("/login", request.url);
+          redirectUrl.searchParams.set("error", "account_suspended");
+          const suspendedResponse = NextResponse.redirect(redirectUrl);
+          suspendedResponse.cookies.delete(DEMO_COOKIE_NAME);
+          return suspendedResponse;
+        }
+
+        // B. Demo Mandatory First-Login Password Change
+        if (demoMustChangePassword) {
+          if (!isFirstLoginRoute && !isSignoutRoute) {
+            return NextResponse.redirect(new URL("/auth/first-login", request.url));
+          }
+          return supabaseResponse;
+        }
+
+        // C. Active Demo Visiting First-Login Page
+        if (isFirstLoginRoute && demoStatus === "active" && !demoMustChangePassword) {
+          return NextResponse.redirect(new URL(ownDashboard, request.url));
+        }
 
         // Authenticated demo persona visiting /login or /register
         if (isAuthRoute) {
@@ -166,7 +235,7 @@ export async function updateSession(request: NextRequest) {
     }
 
     // 3. Unauthenticated Visitor Handling
-    if (isProtectedRoute) {
+    if (isProtectedRoute || isFirstLoginRoute) {
       const redirectUrl = new URL("/login", request.url);
       const returnTarget = `${request.nextUrl.pathname}${request.nextUrl.search}`;
       redirectUrl.searchParams.set("next", returnTarget);

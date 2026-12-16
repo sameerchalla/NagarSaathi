@@ -17,6 +17,8 @@ test.describe("06: Cross-Role Full Grievance Lifecycle Simulation", () => {
 
     // Select category (native select)
     const catSelect = page.locator("select").first();
+    const selectedOptionText = await catSelect.locator("option").nth(1).innerText();
+    const selectedCategory = selectedOptionText.split(" — ")[0].trim();
     await catSelect.selectOption({ index: 1 });
 
     // Select zone via ZoneAutocomplete
@@ -43,9 +45,9 @@ test.describe("06: Cross-Role Full Grievance Lifecycle Simulation", () => {
     // Submit
     await page.getByRole("button", { name: /Submit Grievance/i }).click();
 
-    // Verify redirect away from /new to grievance detail or list
-    await page.waitForURL(/\/dashboard\/citizen\/grievances/, { timeout: 15_000 });
-    await expect(page.locator("h1")).toContainText(/Roads & Potholes|Grievance Not Found|My Grievances/i);
+    // Verify redirect away from /new to created grievance detail
+    await page.waitForURL(/\/dashboard\/citizen\/grievances\/(?!new\b).+/, { timeout: 15_000 });
+    await expect(page.locator("h1")).toContainText(selectedCategory);
 
     // =========================================================================
     // STAGE 2: Authenticate as Staff role -> Inspect Operations & Queue

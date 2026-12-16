@@ -9,6 +9,7 @@ import {
   ALLOWED_DEMO_ROLES,
   UserRole,
 } from "@/lib/demo-session";
+import { resetDemoStore } from "@/lib/demo-store";
 
 /**
  * Internal Demo Session Verification & Revocation Registry API Route
@@ -63,6 +64,11 @@ export async function POST(request: NextRequest) {
     if (action === "revokeAll") {
       clearAllDemoSessions();
       return NextResponse.json({ ok: true, action: "all_revoked" });
+    }
+
+    if (action === "resetDemoStore") {
+      resetDemoStore();
+      return NextResponse.json({ ok: true, action: "demo_store_reset" });
     }
 
     if (!sid || typeof sid !== "string") {

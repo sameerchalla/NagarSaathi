@@ -79,9 +79,10 @@ test.describe("02: Citizen End-to-End Journey", () => {
     // 7. Submit form successfully
     await submitBtn.click();
 
-    // Verify redirect to the live grievance tracking page or list
-    await page.waitForURL(/\/dashboard\/citizen\/grievances/, { timeout: 15_000 });
-    await expect(page.locator("main").getByText(/#gr-|\bgr-|\bGR-|My Grievances/i).first()).toBeVisible();
+    // Verify redirect to the live grievance tracking page
+    await page.waitForURL(/\/dashboard\/citizen\/grievances\/(?!new\b).+/, { timeout: 15_000 });
+    await expect(page.locator("h1")).toBeVisible();
+    await expect(page.locator("main").getByText(/#(?:gr-|[0-9a-f]{8}-)/i).first()).toBeVisible();
   });
 
   test("Citizen grievance listing provides status filtering and ticket drill-in", async ({ page }) => {

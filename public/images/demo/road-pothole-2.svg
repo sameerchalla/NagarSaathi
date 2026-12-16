@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="Asphalt surface fracture close-up">
+  <rect width="800" height="600" fill="#cbd5e1" />
+  <rect y="180" width="800" height="420" fill="#334155" />
+  <path d="M180 340 Q290 290 420 330 T640 370 Q580 460 400 470 T180 340 Z" fill="#1e293b" stroke="#64748b" stroke-width="6" />
+  <path d="M230 370 L320 400 L440 365 L560 410" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="10 6" />
+  <rect x="40" y="40" width="340" height="64" rx="10" fill="#0f172a" opacity="0.85" />
+  <text x="60" y="70" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">SURFACE FRACTURE DETAIL</text>
+  <text x="60" y="92" font-family="system-ui, sans-serif" font-size="13" fill="#cbd5e1">NagarSaathi Citizen Intake Photo #2</text>
+</svg>

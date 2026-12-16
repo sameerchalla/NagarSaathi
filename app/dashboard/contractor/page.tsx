@@ -15,15 +15,19 @@ import {
   ShieldCheck,
   XCircle,
   MapPin,
-  Loader2,
 } from "lucide-react";
 import { formatRelativeTime } from "@/lib/utils";
 import { getContractorDashboardData } from "@/actions/contractors";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useContractorInitialData } from "./initial-data-context";
 
 export default function ContractorOverviewPage() {
-  const [loading, setLoading] = useState(true);
-  const [dashboardData, setDashboardData] = useState<any>(null);
+  const { initialDashboardData } = useContractorInitialData();
+  const [dashboardData, setDashboardData] = useState<any>(initialDashboardData);
+
+  useEffect(() => {
+    setDashboardData(initialDashboardData);
+  }, [initialDashboardData]);
 
   const loadData = useCallback(async () => {
     try {
@@ -32,17 +36,11 @@ export default function ContractorOverviewPage() {
         setDashboardData(res.data);
       }
     } catch {
-      // Handle network error
-    } finally {
-      setLoading(false);
+      // Ignore transient network errors during background reconciliation
     }
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  // Realtime updates
+  // Realtime updates (active only with a Supabase session)
   useRealtime({
     table: "contractor_bids",
     onReconcile: loadData,
@@ -61,36 +59,66 @@ export default function ContractorOverviewPage() {
     awardedBids: dashboardData?.awardedBidsCount || 0,
   };
 
-  const isApproved = profile?.status === "approved";
-  const isPending = profile?.status === "pending" || !profile;
+  const isNotOnboarded = !profile;
+  const isPending = profile?.status === "pending";
   const isRejected = profile?.status === "rejected";
+  const isApproved = profile?.status === "approved";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header */}
-      <div>
+      <div className="min-w-0">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
           Contractor Operations Hub
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Logged in as <strong className="text-slate-900">{profile?.business_name || "Contractor"}</strong>.
+          {profile?.business_name ? (
+            <>
+              Logged in as <strong className="text-slate-900">{profile.business_name}</strong>.
+            </>
+          ) : (
+            <>
+              Welcome to your contractor operations portal. Complete onboarding to activate your profile.
+            </>
+          )}
         </p>
       </div>
 
-      {/* Persistent Verification Banner (screen-specs.md §5.1, components.md §7) */}
+      {/* Onboarding Not Started Banner */}
+      {isNotOnboarded && (
+        <div className="p-5 rounded-lg border border-sky-300 bg-sky-50/80 shadow-2xs space-y-2">
+          <div className="flex items-center gap-2 text-sky-900 font-bold text-sm">
+            <HardHat className="h-5 w-5 text-sky-600 shrink-0" />
+            <span>Contractor Onboarding Incomplete</span>
+          </div>
+          <p className="text-xs text-sky-800 leading-relaxed">
+            Complete your contractor onboarding to apply for verification. Business name, trade specialization, municipal license number, and preferred service zones are required before you can access work opportunities and submit bids.
+          </p>
+          <div className="pt-1">
+            <Link href="/dashboard/contractor/onboarding">
+              <Button size="sm" className="font-semibold text-xs gap-1.5 shadow-sm">
+                <span>Complete Contractor Onboarding</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Persistent Verification Banner */}
       {isPending && (
         <div className="p-5 rounded-lg border border-amber-300 bg-amber-50/80 shadow-2xs space-y-2">
           <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
-            <Clock className="h-5 w-5 text-amber-600" />
+            <Clock className="h-5 w-5 text-amber-600 shrink-0" />
             <span>Profile Verification Pending</span>
           </div>
           <p className="text-xs text-amber-800 leading-relaxed">
-            Your contractor profile and license credentials are under review by municipal administration. Opportunity feeds and competitive bidding are locked until your profile is approved.
+            Your contractor application is awaiting verification by municipal administration. Opportunity feeds and competitive bidding are locked until your profile is approved.
           </p>
           <div className="pt-1">
             <Link href="/dashboard/contractor/onboarding">
               <Button variant="outline" size="sm" className="bg-white border-amber-300 text-amber-900 font-semibold text-xs">
-                Review Submitted Profile
+                Review Submitted Application
               </Button>
             </Link>
           </div>
@@ -100,7 +128,7 @@ export default function ContractorOverviewPage() {
       {isRejected && (
         <div className="p-5 rounded-lg border border-rose-300 bg-rose-50/80 shadow-2xs space-y-2">
           <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">
-            <XCircle className="h-5 w-5 text-destructive" />
+            <XCircle className="h-5 w-5 text-destructive shrink-0" />
             <span>Profile Verification Rejected</span>
           </div>
           <p className="text-xs text-rose-800 leading-relaxed">
@@ -119,14 +147,14 @@ export default function ContractorOverviewPage() {
 
       {isApproved && (
         <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/70 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
               <ShieldCheck className="h-6 w-6" />
             </div>
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+            <div className="min-w-0">
+              <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5 flex-wrap">
                 <span>Verified & Approved Contractor</span>
-                <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-emerald-300">
+                <span className="text-[10px] font-mono bg-white px-2 py-0.5 rounded border border-emerald-300 break-all">
                   {profile?.license_number}
                 </span>
               </div>
@@ -136,8 +164,8 @@ export default function ContractorOverviewPage() {
             </div>
           </div>
 
-          <Link href="/dashboard/contractor/opportunities">
-            <Button size="sm" className="font-bold text-xs gap-1.5 shadow-sm">
+          <Link href="/dashboard/contractor/opportunities" className="shrink-0">
+            <Button size="sm" className="font-bold text-xs gap-1.5 shadow-sm w-full sm:w-auto">
               <span>View Matching Work</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
@@ -148,8 +176,8 @@ export default function ContractorOverviewPage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="border-l-4 border-l-indigo-600 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
+          <CardContent className="p-5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Active Work Orders
               </div>
@@ -158,15 +186,15 @@ export default function ContractorOverviewPage() {
               </div>
               <div className="text-xs text-slate-500 mt-0.5">Assigned or In Progress</div>
             </div>
-            <div className="h-12 w-12 rounded-full bg-indigo-50 text-indigo-700 flex items-center justify-center">
+            <div className="h-12 w-12 rounded-full bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
               <Briefcase className="h-6 w-6" />
             </div>
           </CardContent>
         </Card>
 
         <Card className="border-l-4 border-l-slate-400 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
+          <CardContent className="p-5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Active Submitted Bids
               </div>
@@ -175,15 +203,15 @@ export default function ContractorOverviewPage() {
               </div>
               <div className="text-xs text-slate-500 mt-0.5">Under Staff Evaluation</div>
             </div>
-            <div className="h-12 w-12 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center">
+            <div className="h-12 w-12 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <Clock className="h-6 w-6" />
             </div>
           </CardContent>
         </Card>
 
         <Card className="border-l-4 border-l-emerald-500 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
+          <CardContent className="p-5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Awarded Contracts
               </div>
@@ -192,7 +220,7 @@ export default function ContractorOverviewPage() {
               </div>
               <div className="text-xs text-slate-500 mt-0.5">Successful Bid Wins</div>
             </div>
-            <div className="h-12 w-12 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            <div className="h-12 w-12 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
               <CheckCircle2 className="h-6 w-6" />
             </div>
           </CardContent>
@@ -201,9 +229,9 @@ export default function ContractorOverviewPage() {
 
       {/* Active Work Orders Shortlist */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Briefcase className="h-5 w-5 text-indigo-600" />
+            <Briefcase className="h-5 w-5 text-indigo-600 shrink-0" />
             <span>Active Work Orders Requiring Execution</span>
           </h2>
           {workOrders.length > 0 && (
@@ -248,16 +276,16 @@ export default function ContractorOverviewPage() {
                     </span>
                     <StatusBadge status={wo.status} size="sm" />
                     <SlaCountdown createdAt={wo.created_at} priority={wo.priority} />
-                    <span className="font-mono text-xs text-slate-400">#{wo.id}</span>
+                    <span className="font-mono text-xs text-slate-400 break-all">#{wo.id}</span>
                   </div>
 
                   <p className="text-xs sm:text-sm text-slate-700 line-clamp-1">
                     {wo.description}
                   </p>
 
-                  <div className="flex items-center gap-3 text-xs text-slate-500">
+                  <div className="flex items-center gap-x-3 gap-y-1 text-xs text-slate-500 flex-wrap">
                     <span className="flex items-center gap-1">
-                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                      <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                       <span>{wo.zone}</span>
                     </span>
                     <span>·</span>

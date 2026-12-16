@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PublicShell } from "@/components/layout/public-shell";
 import { Button } from "@/components/ui/button";
@@ -15,19 +14,23 @@ export default function VerifyPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     async function load() {
       try {
         const res = await getCurrentUser();
-        if (res.ok && res.data) {
+        if (active && res.ok && res.data) {
           setUser(res.data);
         }
       } catch {
         // Unauthenticated
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     load();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleContinue = async () => {
@@ -46,17 +49,6 @@ export default function VerifyPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <PublicShell>
-        <div className="py-24 flex flex-col items-center justify-center space-y-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-xs text-slate-500">Verifying session credentials...</p>
-        </div>
-      </PublicShell>
-    );
-  }
-
   const activeUser = user || { name: "Municipal User", email: "", role: "citizen" };
 
   return (
@@ -67,7 +59,7 @@ export default function VerifyPage() {
             <div className="mx-auto h-16 w-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
               <CheckCircle2 className="h-9 w-9" />
             </div>
-            <CardTitle className="text-2xl font-bold text-slate-900">
+            <CardTitle as="h1" className="text-2xl font-bold text-slate-900">
               Email Verified Successfully!
             </CardTitle>
             <CardDescription className="text-sm text-slate-600">
@@ -76,9 +68,17 @@ export default function VerifyPage() {
           </CardHeader>
 
           <CardContent className="space-y-3">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700">
-              Signed in as: <strong className="text-slate-900">{activeUser.name}</strong> ({activeUser.email})
-            </div>
+            {loading ? (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 flex items-center justify-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                <span>Verifying session credentials...</span>
+              </div>
+            ) : (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700">
+                Signed in as: <strong className="text-slate-900">{activeUser.name}</strong>
+                {activeUser.email ? ` (${activeUser.email})` : ""}
+              </div>
+            )}
           </CardContent>
 
           <CardFooter className="flex flex-col gap-3">

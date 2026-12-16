@@ -53,8 +53,8 @@ test.describe("01: Public Routes, Navigation & Authentication", () => {
     await submitBtn.click();
 
     // Verifies neutral confirmation copy per architecture & PRD security rules
-    await expect(page.getByText("Recovery instructions sent")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(/If an account matches/i)).toBeVisible();
+    await expect(page.getByText("Recovery instructions processed")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/If an eligible Citizen or Contractor account matches/i)).toBeVisible();
   });
 
   test("Reset password page validates password matching and length", async ({ page }) => {
@@ -77,15 +77,15 @@ test.describe("01: Public Routes, Navigation & Authentication", () => {
     await submitBtn.click();
     await expect(page.getByText("Passwords do not match. Please verify.")).toBeVisible();
 
-    // Test valid password reset submission
+    // Test unauthenticated password reset submission enforces recovery session security
     await confirmInput.fill("validPassword123!");
     await submitBtn.click();
-    await expect(page.getByText("Password updated successfully")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("A valid password recovery session is required.")).toBeVisible({ timeout: 5000 });
   });
 
   test("Thank you page renders guidance and return link", async ({ page }) => {
     await page.goto("/thank-you");
-    await expect(page.getByText("Verify Your Email Address")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Registration Completed" })).toBeVisible();
     await expect(page.getByRole("link", { name: /Return to Sign In/i })).toBeVisible();
   });
 

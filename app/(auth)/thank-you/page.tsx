@@ -16,7 +16,7 @@ export default function ThankYouPage() {
             <div className="mx-auto h-16 w-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <CardTitle className="text-2xl font-bold text-slate-900">
+            <CardTitle as="h1" className="text-2xl font-bold text-slate-900">
               Registration Completed
             </CardTitle>
             <CardDescription className="text-sm text-slate-600">
